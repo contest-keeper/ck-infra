@@ -8,3 +8,5 @@ hub_cpu    = 0.25
 hub_memory = "0.5Gi"
 # The proxy in front of the Hub sleeps when idle. 1 keeps it always on, for about 6 USD a month.
 ingress_min_replicas = 0
+# The domain leads to the proxy, so what sticks send is queued while the Hub cannot take it.
+ingress_serves_domain = true
