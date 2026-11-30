@@ -7,6 +7,21 @@
 <p align="center">How the Contest Keeper apps are deployed and run: Terraform, deploy workflows and server setups.<br>
 The app repositories only hold code.</p>
 
+<p align="center">
+  <img alt="Terraform" src="https://img.shields.io/badge/Terraform-844fba?style=flat-square&logo=terraform&logoColor=white">
+  <img alt="Azure and Docker Compose" src="https://img.shields.io/badge/Azure%20%C2%B7%20Docker%20Compose-2f7bf5?style=flat-square">
+  <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-3a3a3a?style=flat-square">
+  <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-d69e2e?style=flat-square">
+  <img alt="Reviewed by CodeRabbit" src="https://img.shields.io/coderabbit/prs/github/contest-keeper/ck-infra?style=flat-square&label=Reviewed%20by%20CodeRabbit&logo=coderabbit">
+</p>
+
+<p align="center">
+  <a href="#deploy-the-hub">Deploy the Hub</a> ·
+  <a href="docs/azure.md">Azure guide</a> ·
+  <a href="https://github.com/contest-keeper/ck-hub">Keeper Hub</a> ·
+  <a href="https://github.com/contest-keeper">Contest Keeper</a>
+</p>
+
 Today it deploys Keeper Hub ([`ck-hub`](https://github.com/contest-keeper/ck-hub)) and the develop
 website ([`ck-website`](https://github.com/contest-keeper/ck-website), [`infra/website`](infra/website)),
 and it publishes the develop Forge installer for the site's download button.
