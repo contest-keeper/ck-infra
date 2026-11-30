@@ -14,3 +14,6 @@ ingress_serves_domain = true
 cosmos = true
 # The goal for develop is under 5 a month in total: Azure mails the owners when it is forecast to pass.
 monthly_budget = 5
+# The Hub runs on the Cosmos DB account instead of Neon (the database address and its Key Vault secret are
+# no longer given to the Hub). Neon is retired in a later change.
+hub_on_cosmos = true
