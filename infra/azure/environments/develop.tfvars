@@ -10,3 +10,5 @@ hub_memory = "0.5Gi"
 ingress_min_replicas = 0
 # The domain leads to the proxy, so what sticks send is queued while the Hub cannot take it.
 ingress_serves_domain = true
+# The Hub's future database: a free-tier Cosmos DB account. Neon stays until the Hub runs on it.
+cosmos = true
