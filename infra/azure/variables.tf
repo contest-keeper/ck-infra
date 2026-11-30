@@ -211,7 +211,7 @@ variable "monthly_budget" {
 }
 
 variable "budget_start_date" {
-  description = "When the budget starts: the first day of a month, today or later, as 2026-12-01T00:00:00Z. Used only with monthly_budget."
+  description = "When the budget starts, as 2026-12-01T00:00:00Z: the first day of a month, not before the current month. Empty (the default) uses the month the budget is first made in, which is then kept. Used only with monthly_budget."
   type        = string
-  default     = "2026-12-01T00:00:00Z"
+  default     = ""
 }
