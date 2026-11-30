@@ -186,3 +186,9 @@ variable "image_publisher_subject" {
   type        = string
   default     = ""
 }
+
+variable "cosmos" {
+  description = "Make the Cosmos DB account (free tier) for the Hub's future database. Off by default: the Hub still uses Neon. The subscription can have one free-tier account only."
+  type        = bool
+  default     = false
+}
