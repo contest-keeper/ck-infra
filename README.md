@@ -62,6 +62,7 @@ shell scripts. To check locally:
 ```sh
 terraform fmt -check -recursive infra
 (cd infra/azure && terraform init -backend=false && terraform validate)
+(cd infra/website && terraform init -backend=false && terraform validate)
 (cd compose && POSTGRES_PASSWORD=x docker compose config -q)
 ```
 
