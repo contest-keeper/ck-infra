@@ -18,15 +18,7 @@ data "azurerm_resource_group" "this" {
 
 # ---------------------------------------------------------------- database
 
-# The database is Cosmos DB (cosmos.tf). The Postgres project at Neon that the Hub used before is not managed any
-# more: Terraform forgets it and leaves it alone; it is deleted in the Neon console.
-removed {
-  from = neon_project.this
-
-  lifecycle {
-    destroy = false
-  }
-}
+# The database is Cosmos DB (cosmos.tf).
 
 # ---------------------------------------------------------------- secrets
 
@@ -57,15 +49,6 @@ resource "azurerm_role_assignment" "deployer_secrets" {
 resource "time_sleep" "rbac" {
   create_duration = "60s"
   depends_on      = [azurerm_role_assignment.deployer_secrets]
-}
-
-# The old database address (with its password) is deleted from the Key Vault.
-removed {
-  from = azurerm_key_vault_secret.database_url
-
-  lifecycle {
-    destroy = true
-  }
 }
 
 # ---------------------------------------------------------------- downloads
