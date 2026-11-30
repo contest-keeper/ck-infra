@@ -12,3 +12,5 @@ ingress_min_replicas = 0
 ingress_serves_domain = true
 # The Hub's future database: a free-tier Cosmos DB account. Neon stays until the Hub runs on it.
 cosmos = true
+# The goal for develop is under 5 a month in total: Azure mails the owners when it is forecast to pass.
+monthly_budget = 5

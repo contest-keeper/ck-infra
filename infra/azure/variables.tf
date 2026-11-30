@@ -203,3 +203,15 @@ variable "hub_on_cosmos" {
     error_message = "hub_on_cosmos needs cosmos = true."
   }
 }
+
+variable "monthly_budget" {
+  description = "A monthly cost budget for this environment's resource group, in the billing currency. Above 0 makes a budget that mails the owners and contributors of the group at 80 percent (forecast) and 100 percent. 0 makes none."
+  type        = number
+  default     = 0
+}
+
+variable "budget_start_date" {
+  description = "When the budget starts: the first day of a month, today or later, as 2026-12-01T00:00:00Z. Used only with monthly_budget."
+  type        = string
+  default     = "2026-12-01T00:00:00Z"
+}
