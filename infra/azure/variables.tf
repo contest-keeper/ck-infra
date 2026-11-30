@@ -93,24 +93,6 @@ variable "ingress_serves_domain" {
   }
 }
 
-variable "neon_org_id" {
-  description = "The Neon organization the database project is made in (Neon console, Organization settings). Not a secret. Leave empty for an API key that belongs to one organization."
-  type        = string
-  default     = ""
-}
-
-variable "neon_region" {
-  description = "The Neon region of the database. Keep it close to the Hub and inside the EU."
-  type        = string
-  default     = "aws-eu-central-1"
-}
-
-variable "neon_history_retention_seconds" {
-  description = "How far back Neon can restore the database. The free plan allows at most 6 hours."
-  type        = number
-  default     = 21600
-}
-
 variable "tags" {
   description = "Tags for every resource."
   type        = map(string)
@@ -185,23 +167,6 @@ variable "image_publisher_subject" {
   description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
   type        = string
   default     = ""
-}
-
-variable "cosmos" {
-  description = "Make the Cosmos DB account (free tier) for the Hub's future database. Off by default: the Hub still uses Neon. The subscription can have one free-tier account only."
-  type        = bool
-  default     = false
-}
-
-variable "hub_on_cosmos" {
-  description = "Point the Hub at the Cosmos DB account instead of the Neon database. Needs cosmos = true. Turn it on only with a Hub image that can use Cosmos DB (CK_COSMOS_ENDPOINT)."
-  type        = bool
-  default     = false
-
-  validation {
-    condition     = !var.hub_on_cosmos || var.cosmos
-    error_message = "hub_on_cosmos needs cosmos = true."
-  }
 }
 
 variable "monthly_budget" {
