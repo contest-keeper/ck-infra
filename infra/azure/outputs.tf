@@ -25,10 +25,6 @@ output "key_vault" {
   value = azurerm_key_vault.this.name
 }
 
-output "database_host" {
-  value = neon_project.this.database_host
-}
-
 output "download_storage_account" {
   description = "The private storage account that holds the installers."
   value       = azurerm_storage_account.downloads.name
@@ -60,6 +56,6 @@ output "image_publisher_client_id" {
 }
 
 output "cosmos_endpoint" {
-  description = "The address of the Cosmos DB account, for the Hub. Empty without cosmos."
-  value       = one(azurerm_cosmosdb_account.this[*].endpoint)
+  description = "The address of the Cosmos DB account, for the Hub."
+  value       = azurerm_cosmosdb_account.this.endpoint
 }
