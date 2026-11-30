@@ -250,10 +250,15 @@ resource "azurerm_container_app" "hub" {
   }
 
   # The address (with the password) stays in the Key Vault; the app reads it with its identity.
-  secret {
-    name                = "database-url"
-    key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
-    identity            = azurerm_user_assigned_identity.hub.id
+  # Not on Cosmos DB: that signs in with the identity and has no password.
+  dynamic "secret" {
+    for_each = var.hub_on_cosmos ? [] : [1]
+
+    content {
+      name                = "database-url"
+      key_vault_secret_id = azurerm_key_vault_secret.database_url.versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
+    }
   }
 
   # The key the Hub signs stick settings with. Without it the Hub answers 503 to a signing request.
@@ -334,15 +339,34 @@ resource "azurerm_container_app" "hub" {
       cpu    = var.hub_cpu
       memory = var.hub_memory
 
-      env {
-        name        = "CK_DATABASE_URL"
-        secret_name = "database-url"
+      dynamic "env" {
+        for_each = var.hub_on_cosmos ? [] : [1]
+
+        content {
+          name        = "CK_DATABASE_URL"
+          secret_name = "database-url"
+        }
       }
 
       # A new database makes a new revision, which reads the new address from the Key Vault at once.
-      env {
-        name  = "CK_DATABASE_ID"
-        value = neon_project.this.id
+      dynamic "env" {
+        for_each = var.hub_on_cosmos ? [] : [1]
+
+        content {
+          name  = "CK_DATABASE_ID"
+          value = neon_project.this.id
+        }
+      }
+
+      # Cosmos DB: the Hub signs in with its identity (AZURE_CLIENT_ID below). Setting both this and
+      # CK_DATABASE_URL makes the Hub refuse to start, so the two are never on together.
+      dynamic "env" {
+        for_each = var.hub_on_cosmos ? { CK_COSMOS_ENDPOINT = azurerm_cosmosdb_account.this[0].endpoint, CK_COSMOS_REGION = azurerm_cosmosdb_account.this[0].location } : {}
+
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
 
       # Names the identity that signs storage links.

@@ -192,3 +192,14 @@ variable "cosmos" {
   type        = bool
   default     = false
 }
+
+variable "hub_on_cosmos" {
+  description = "Point the Hub at the Cosmos DB account instead of the Neon database. Needs cosmos = true. Turn it on only with a Hub image that can use Cosmos DB (CK_COSMOS_ENDPOINT)."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.hub_on_cosmos || var.cosmos
+    error_message = "hub_on_cosmos needs cosmos = true."
+  }
+}
