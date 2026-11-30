@@ -58,3 +58,8 @@ output "image_publisher_client_id" {
   description = "Client id of the image publisher identity: the ck-os variable CK_IMAGE_PUBLISH_CLIENT_ID. Empty when image_publisher_subject is not set."
   value       = one(azurerm_user_assigned_identity.image_publisher[*].client_id)
 }
+
+output "cosmos_endpoint" {
+  description = "The address of the Cosmos DB account, for the Hub. Empty without cosmos."
+  value       = one(azurerm_cosmosdb_account.this[*].endpoint)
+}
