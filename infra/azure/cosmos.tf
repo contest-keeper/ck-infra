@@ -1,4 +1,4 @@
-# The Hub's future database: Azure Cosmos DB on the free tier (1000 RU/s and 25 GB free for the life of the
+# The Hub's database: Azure Cosmos DB on the free tier (1000 RU/s and 25 GB free for the life of the
 # account; only one account per subscription can have it). #
 # Free tier is a provisioned-throughput account. Serverless is another capacity mode that cannot be switched on
 # an existing account: to move later, make a new account and copy the data.
