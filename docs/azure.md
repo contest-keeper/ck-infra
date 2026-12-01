@@ -81,8 +81,8 @@ account, sign in, and run `ck-hub` (built from the `ck-hub` repository) with the
 (`terraform output -raw cosmos_endpoint`) and region. The Hub then signs in with your `az login`:
 
 ```sh
-az cosmosdb sql role assignment create -g <rg-ckhub or rg-ckhub-dev> -a <cosmos account>   --role-definition-id 00000000-0000-0000-0000-000000000002   --principal-id "$(az ad signed-in-user show --query id -o tsv)" --scope "/"
 az login
+az cosmosdb sql role assignment create -g <rg-ckhub or rg-ckhub-dev> -a <cosmos account>   --role-definition-id 00000000-0000-0000-0000-000000000002   --principal-id "$(az ad signed-in-user show --query id -o tsv)" --scope "/"
 ck-hub create-user admin --cosmos-endpoint "<cosmos endpoint>" --cosmos-region "<region>"
 ```
 
@@ -233,5 +233,6 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
 - **Updating the Hub** is running the workflow with a new version. Rolling back is running it with the old one.
-- **Destroying.** `terraform destroy` removes everything, including the data. The Key Vault has purge
+- **Destroying.** The Cosmos DB account has `prevent_destroy`, so `terraform destroy` stops at it. To delete the
+  data on purpose, remove that `lifecycle` block in `infra/azure/cosmos.tf` and apply, then destroy: this removes everything, including the data. The Key Vault has purge
   protection, so its name stays reserved for 30 days.
