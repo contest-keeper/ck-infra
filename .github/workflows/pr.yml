@@ -14,14 +14,23 @@ concurrency:
 
 jobs:
   common:
-    uses: contest-keeper/.github/.github/workflows/common-ci.yml@main
+    uses: contest-keeper/.github/.github/workflows/common-ci.yml@8fbe95f9a4f5d61ac65d8eb046f142b371db790e # main
   terraform:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
+      - name: Set Terraform plugin cache directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tf-plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/tf-plugin-cache" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tf-plugin-cache
+          key: tf-plugins-pr-linux-${{ hashFiles('infra/*/.terraform.lock.hcl') }}
+          restore-keys: tf-plugins-pr-linux-
       - run: terraform fmt -check -recursive
         working-directory: infra
       - run: terraform init -backend=false -input=false
@@ -35,7 +44,7 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check the compose file
         run: docker compose config -q
         working-directory: compose

@@ -11,14 +11,6 @@ locals {
   base   = "${var.name}-${local.suffix}"
 }
 
-# The generated password is kept in the Terraform state (private, Azure AD only) because the Container
-# App takes its database address as a plain secret: this subscription allows only one regular
-# Container Apps environment, so the Hub runs in an express environment, which cannot read Key Vault.
-resource "random_password" "db" {
-  length  = 40
-  special = false
-}
-
 # Made by bootstrap.sh, so the identity that deploys needs rights on this one group only.
 data "azurerm_resource_group" "this" {
   name = var.resource_group_name
@@ -26,65 +18,7 @@ data "azurerm_resource_group" "this" {
 
 # ---------------------------------------------------------------- database
 
-resource "azurerm_postgresql_flexible_server" "this" {
-  name                = "psql-${local.base}"
-  resource_group_name = data.azurerm_resource_group.this.name
-  location            = data.azurerm_resource_group.this.location
-  version             = "16"
-  sku_name            = "B_Standard_B1ms"
-  storage_mb          = 32768
-
-  administrator_login               = "ckhub"
-  administrator_password_wo         = random_password.db.result
-  administrator_password_wo_version = var.db_password_version
-
-  backup_retention_days         = 7
-  geo_redundant_backup_enabled  = false
-  public_network_access_enabled = true
-  tags                          = var.tags
-
-  lifecycle {
-    # The zone Azure picks at creation must not make Terraform want to move the server.
-    ignore_changes = [zone]
-  }
-}
-
-resource "azurerm_postgresql_flexible_server_database" "hub" {
-  name      = "ckhub"
-  server_id = azurerm_postgresql_flexible_server.this.id
-  charset   = "UTF8"
-  collation = "en_US.utf8"
-}
-
-# Plain connections are refused: the Hub connects over TLS (sslmode=require in its address).
-resource "azurerm_postgresql_flexible_server_configuration" "require_tls" {
-  name      = "require_secure_transport"
-  server_id = azurerm_postgresql_flexible_server.this.id
-  value     = "on"
-}
-
-resource "azurerm_postgresql_flexible_server_configuration" "min_tls" {
-  name      = "ssl_min_protocol_version"
-  server_id = azurerm_postgresql_flexible_server.this.id
-  value     = "TLSv1.2"
-}
-
-# The special range 0.0.0.0 means "Azure services": the Container App reaches the database
-# without a fixed address. The database still needs the generated password and TLS.
-resource "azurerm_postgresql_flexible_server_firewall_rule" "azure_services" {
-  name             = "allow-azure-services"
-  server_id        = azurerm_postgresql_flexible_server.this.id
-  start_ip_address = "0.0.0.0"
-  end_ip_address   = "0.0.0.0"
-}
-
-resource "azurerm_postgresql_flexible_server_firewall_rule" "client" {
-  count            = length(var.allowed_client_ips)
-  name             = "client-${count.index}"
-  server_id        = azurerm_postgresql_flexible_server.this.id
-  start_ip_address = var.allowed_client_ips[count.index]
-  end_ip_address   = var.allowed_client_ips[count.index]
-}
+# The database is Cosmos DB (cosmos.tf).
 
 # ---------------------------------------------------------------- secrets
 
@@ -98,6 +32,11 @@ resource "azurerm_key_vault" "this" {
   purge_protection_enabled   = true
   soft_delete_retention_days = 30
   tags                       = var.tags
+
+  # A plan that would delete or replace the vault fails here instead of being applied.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "azurerm_role_assignment" "deployer_secrets" {
@@ -110,17 +49,6 @@ resource "azurerm_role_assignment" "deployer_secrets" {
 resource "time_sleep" "rbac" {
   create_duration = "60s"
   depends_on      = [azurerm_role_assignment.deployer_secrets]
-}
-
-resource "azurerm_key_vault_secret" "database_url" {
-  name             = "database-url"
-  key_vault_id     = azurerm_key_vault.this.id
-  value_wo         = "postgres://ckhub:${random_password.db.result}@${azurerm_postgresql_flexible_server.this.fqdn}:5432/${azurerm_postgresql_flexible_server_database.hub.name}?sslmode=require"
-  value_wo_version = var.db_password_version
-  content_type     = "text/plain"
-  tags             = var.tags
-
-  depends_on = [time_sleep.rbac]
 }
 
 # ---------------------------------------------------------------- downloads
@@ -137,7 +65,16 @@ resource "azurerm_storage_account" "downloads" {
   min_tls_version                 = "TLS1_2"
   https_traffic_only_enabled      = true
   allow_nested_items_to_be_public = false
-  tags                            = merge(var.tags, { component = "downloads" })
+  # No account key can sign or read anything: the Hub signs links with its identity, and the publish
+  # workflow uploads with the deploy identity (its data role comes from bootstrap.sh). Apply this only
+  # after publish-download.yml uses `--auth-mode login`, or the publish step fails.
+  shared_access_key_enabled = false
+  tags                      = merge(var.tags, { component = "downloads" })
+
+  # A plan that would delete or replace the account (and the recordings in it) fails here.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "azurerm_storage_container" "downloads" {
@@ -153,6 +90,57 @@ resource "azurerm_storage_container" "recordings" {
   name                  = "recordings"
   storage_account_id    = azurerm_storage_account.downloads.id
   container_access_type = "private"
+}
+
+# ---------------------------------------------------------------- the Hub's identity
+
+# The Hub signs in to Azure as this identity: no key or password in the app. It is made before the app
+# because the app's secret refers to it. The roles are the least it needs.
+resource "azurerm_user_assigned_identity" "hub" {
+  name                = "id-${local.base}"
+  resource_group_name = data.azurerm_resource_group.this.name
+  location            = data.azurerm_resource_group.this.location
+  tags                = var.tags
+}
+
+# Reads the database address from the Key Vault (secrets only, no keys or certificates).
+resource "azurerm_role_assignment" "hub_secrets" {
+  scope                = azurerm_key_vault.this.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.hub.principal_id
+}
+
+# Asks storage for a user delegation key, which signs the short-lived download and upload links
+# (replaces the account key). It lets the holder sign links but not read or write any blob by itself.
+resource "azurerm_role_assignment" "hub_delegator" {
+  scope                = azurerm_storage_account.downloads.id
+  role_definition_name = "Storage Blob Delegator"
+  principal_id         = azurerm_user_assigned_identity.hub.principal_id
+}
+
+# What a link may then reach: installers are only read, recordings are written, read and deleted.
+resource "azurerm_role_assignment" "hub_downloads" {
+  scope                = azurerm_storage_container.downloads.id
+  role_definition_name = "Storage Blob Data Reader"
+  principal_id         = azurerm_user_assigned_identity.hub.principal_id
+}
+
+resource "azurerm_role_assignment" "hub_recordings" {
+  scope                = azurerm_storage_container.recordings.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.hub.principal_id
+}
+
+# New role assignments take a moment to apply, and the app reads the secret as it starts.
+resource "time_sleep" "hub_roles" {
+  create_duration = "60s"
+  depends_on = [
+    azurerm_role_assignment.hub_secrets,
+    azurerm_role_assignment.hub_delegator,
+    azurerm_role_assignment.hub_downloads,
+    azurerm_role_assignment.hub_recordings,
+    azurerm_role_assignment.hub_queue,
+  ]
 }
 
 # ---------------------------------------------------------------- the Hub
@@ -190,6 +178,18 @@ resource "azurerm_log_analytics_workspace" "this" {
   tags                = var.tags
 }
 
+# Send Key Vault audit events to the Hub's Log Analytics workspace so secret reads and key operations are logged.
+resource "azurerm_monitor_diagnostic_setting" "key_vault" {
+  count                      = local.own_environment ? 1 : 0
+  name                       = "kv-audit-logs"
+  target_resource_id         = azurerm_key_vault.this.id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this[0].id
+
+  enabled_log {
+    category = "AuditEvent"
+  }
+}
+
 resource "azurerm_container_app_environment" "this" {
   count                      = local.own_environment ? 1 : 0
   name                       = "cae-${local.base}"
@@ -212,14 +212,29 @@ resource "azurerm_container_app" "hub" {
   revision_mode                = "Single"
   tags                         = var.tags
 
-  secret {
-    name  = "database-url"
-    value = "postgres://ckhub:${random_password.db.result}@${azurerm_postgresql_flexible_server.this.fqdn}:5432/${azurerm_postgresql_flexible_server_database.hub.name}?sslmode=require"
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.hub.id]
   }
 
-  secret {
-    name  = "download-key"
-    value = azurerm_storage_account.downloads.primary_access_key
+  # The key the Hub signs stick settings with. Without it the Hub answers 503 to a signing request.
+  dynamic "secret" {
+    for_each = var.config_signing_key != "" ? [1] : []
+
+    content {
+      name  = "config-signing-key"
+      value = var.config_signing_key
+    }
+  }
+
+  # What the proxy in front of the Hub proves itself with.
+  dynamic "secret" {
+    for_each = var.outage_queue ? [1] : []
+
+    content {
+      name  = "ingress-secret"
+      value = random_password.ingress[0].result
+    }
   }
 
   dynamic "secret" {
@@ -264,7 +279,10 @@ resource "azurerm_container_app" "hub" {
   }
 
   # The sender must be verified and linked before the Hub starts sending from it.
-  depends_on = [azurerm_communication_service_email_domain_association.mail]
+  depends_on = [
+    azurerm_communication_service_email_domain_association.mail,
+    time_sleep.hub_roles,
+  ]
 
   # One copy only: login lockouts are counted in the Hub's memory.
   template {
@@ -274,12 +292,24 @@ resource "azurerm_container_app" "hub" {
     container {
       name   = "hub"
       image  = var.image
-      cpu    = 0.25
-      memory = "0.5Gi"
+      cpu    = var.hub_cpu
+      memory = var.hub_memory
+
+      # Cosmos DB: the Hub signs in with its identity (AZURE_CLIENT_ID below), so there is no password.
+      env {
+        name  = "CK_COSMOS_ENDPOINT"
+        value = azurerm_cosmosdb_account.this.endpoint
+      }
 
       env {
-        name        = "CK_DATABASE_URL"
-        secret_name = "database-url"
+        name  = "CK_COSMOS_REGION"
+        value = azurerm_cosmosdb_account.this.location
+      }
+
+      # Names the identity that signs storage links.
+      env {
+        name  = "AZURE_CLIENT_ID"
+        value = azurerm_user_assigned_identity.hub.client_id
       }
 
       env {
@@ -297,9 +327,32 @@ resource "azurerm_container_app" "hub" {
         value = azurerm_storage_container.recordings.name
       }
 
-      env {
-        name        = "CK_DOWNLOAD_KEY"
-        secret_name = "download-key"
+      # What waited while the Hub could not be reached.
+      dynamic "env" {
+        for_each = var.outage_queue ? [1] : []
+
+        content {
+          name  = "CK_QUEUE_URL"
+          value = local.queue_url
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.outage_queue ? [1] : []
+
+        content {
+          name        = "CK_INGRESS_SECRET"
+          secret_name = "ingress-secret"
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.config_signing_key != "" ? [1] : []
+
+        content {
+          name        = "CK_CONFIG_SIGNING_KEY"
+          secret_name = "config-signing-key"
+        }
       }
 
       dynamic "env" {
@@ -333,6 +386,9 @@ resource "azurerm_container_app" "hub" {
 locals {
   # Both the hostname and the zone it lives in are needed for Terraform to make the DNS records.
   manage_dns = var.custom_domain != "" && var.cloudflare_zone_id != ""
+
+  # The app the custom domain leads to: the proxy once the cut over is made, the Hub until then.
+  front = var.ingress_serves_domain ? azurerm_container_app.ingress[0] : azurerm_container_app.hub
 }
 
 # The records Azure looks for before it adds the name. Both stay "DNS only": a proxied record hides them
@@ -342,7 +398,7 @@ resource "cloudflare_dns_record" "hub_cname" {
   zone_id = var.cloudflare_zone_id
   name    = var.custom_domain
   type    = "CNAME"
-  content = azurerm_container_app.hub.ingress[0].fqdn
+  content = local.front.ingress[0].fqdn
   ttl     = 1
   proxied = false
   comment = "Keeper Hub (${var.name}), made by Terraform"
@@ -353,7 +409,7 @@ resource "cloudflare_dns_record" "hub_verification" {
   zone_id = var.cloudflare_zone_id
   name    = "asuid.${var.custom_domain}"
   type    = "TXT"
-  content = azurerm_container_app.hub.custom_domain_verification_id
+  content = local.front.custom_domain_verification_id
   ttl     = 1
   comment = "Azure domain check for Keeper Hub (${var.name}), made by Terraform"
 }
@@ -362,7 +418,9 @@ resource "cloudflare_dns_record" "hub_verification" {
 resource "time_sleep" "dns" {
   count           = local.manage_dns ? 1 : 0
   create_duration = "60s"
-  depends_on      = [cloudflare_dns_record.hub_cname, cloudflare_dns_record.hub_verification]
+  # Waits again when the records change to another app.
+  triggers   = { target = local.front.ingress[0].fqdn }
+  depends_on = [cloudflare_dns_record.hub_cname, cloudflare_dns_record.hub_verification]
 }
 
 # Azure checks the DNS records before it adds the name, and then issues and renews a free certificate for
@@ -371,7 +429,7 @@ resource "time_sleep" "dns" {
 resource "azurerm_container_app_custom_domain" "hub" {
   count            = var.custom_domain != "" ? 1 : 0
   name             = var.custom_domain
-  container_app_id = azurerm_container_app.hub.id
+  container_app_id = local.front.id
 
   depends_on = [time_sleep.dns]
 
@@ -386,16 +444,45 @@ resource "azurerm_container_app_custom_domain" "hub" {
 # an ordinary deploy, and it is safe to repeat. The deploy has signed in with az already.
 resource "terraform_data" "hub_certificate" {
   count            = var.custom_domain != "" ? 1 : 0
-  triggers_replace = [azurerm_container_app_custom_domain.hub[0].id, azurerm_container_app.hub.id]
+  triggers_replace = [azurerm_container_app_custom_domain.hub[0].id, local.front.id]
 
   provisioner "local-exec" {
     command = join(" ", [
       "az containerapp hostname bind",
       "--resource-group ${data.azurerm_resource_group.this.name}",
-      "--name ${azurerm_container_app.hub.name}",
+      "--name ${local.front.name}",
       "--hostname ${var.custom_domain}",
       "--environment ${local.own_environment ? azurerm_container_app_environment.this[0].id : data.azurerm_container_app_environment.shared[0].id}",
       "--validation-method CNAME",
     ])
   }
+}
+
+# ---------------------------------------------------------------- image publisher
+
+# The identity the Keeper OS image workflow (ck-os) signs in as to upload an image to the downloads container.
+# Only when image_publisher_subject is set (develop); production gets its images through a release instead.
+resource "azurerm_user_assigned_identity" "image_publisher" {
+  count               = var.image_publisher_subject != "" ? 1 : 0
+  name                = "id-${local.base}-image-publish"
+  resource_group_name = data.azurerm_resource_group.this.name
+  location            = data.azurerm_resource_group.this.location
+  tags                = var.tags
+}
+
+resource "azurerm_federated_identity_credential" "image_publisher" {
+  count                     = var.image_publisher_subject != "" ? 1 : 0
+  name                      = "github-image-publish"
+  user_assigned_identity_id = azurerm_user_assigned_identity.image_publisher[0].id
+  issuer                    = "https://token.actions.githubusercontent.com"
+  subject                   = var.image_publisher_subject
+  audience                  = ["api://AzureADTokenExchange"]
+}
+
+# The container only, not the account: the publisher cannot reach the recordings.
+resource "azurerm_role_assignment" "image_publisher" {
+  count                = var.image_publisher_subject != "" ? 1 : 0
+  scope                = azurerm_storage_container.downloads.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.image_publisher[0].principal_id
 }

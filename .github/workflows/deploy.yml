@@ -11,6 +11,10 @@ name: Deploy Hub (reusable)
 # The non-secret identifiers come from GitHub variables (organization or repository level):
 #   AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE,
 #   AZURE_CLIENT_ID_DEVELOP, AZURE_CLIENT_ID_PRODUCTION   (bootstrap.sh prints them)
+#   OUTAGE_QUEUE   (per environment: true makes the queue and the proxy in front of the Hub. Run bootstrap.sh first)
+#   HUB_DOMAIN, MAIL_DOMAIN   (per environment: where the Hub answers and sends mail from, for example hub.dev.contestkeeper.com
+#                              and mail.dev.contestkeeper.com. Empty: no custom domain / no mail)
+#   IMAGE_PUBLISHER_SUBJECT   (develop: the GitHub OIDC subject of the ck-os image workflow. Empty: no publisher identity)
 #   CLOUDFLARE_ZONE_ID   (the zone of the custom domain; not a secret. Empty: Terraform makes no DNS records)
 
 on:
@@ -40,6 +44,13 @@ on:
       cloudflare_token:
         description: Cloudflare API token that may edit DNS in the zone of the custom domain, and nothing else
         required: false
+      config_signing_key:
+        description: The key the Hub signs stick settings with (base64 seed). Empty means the Hub cannot sign.
+        required: false
+      # Not used any more (the database is Cosmos DB). Kept so callers that still pass it do not fail; ck-hub drops it.
+      neon_api_key:
+        description: Not used
+        required: false
 
 permissions:
   contents: read
@@ -63,9 +74,17 @@ jobs:
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_image: ghcr.io/contest-keeper/ck-hub:${{ inputs.image_tag }}
       TF_VAR_registry_password: ${{ secrets.registry_token }}
+      TF_VAR_config_signing_key: ${{ secrets.config_signing_key }}
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      # Per environment, so another deployment (a contest's own Hub) only needs other variables. Empty: no custom domain / no mail.
+      TF_VAR_custom_domain: ${{ vars.HUB_DOMAIN }}
+      TF_VAR_outage_queue: ${{ vars.OUTAGE_QUEUE == 'true' }}
+      TF_VAR_mail_domain: ${{ vars.MAIL_DOMAIN }}
+      TF_VAR_image_publisher_subject: ${{ vars.IMAGE_PUBLISHER_SUBJECT }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.cloudflare_token }}
       TF_IN_AUTOMATION: "true"
+      # Only whether it is set, never its value.
+      HAS_SIGNING_KEY: ${{ secrets.config_signing_key != '' }}
     defaults:
       run:
         working-directory: infra/azure
@@ -83,16 +102,29 @@ jobs:
           if [ "$ENVIRONMENT" = production ] && [ "$INFRA_REF" != main ]; then
             echo "production deploys only run the Terraform on main" >&2; exit 1
           fi
+          # Without the key Terraform removes it from the Hub, and the Hub then cannot sign stick settings.
+          if [ "$ENVIRONMENT" = production ] && [ "$HAS_SIGNING_KEY" != true ]; then
+            echo "production needs the config_signing_key secret: the caller must pass it" >&2; exit 1
+          fi
         working-directory: .
       # The Terraform lives here, whichever repository called this workflow.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: contest-keeper/ck-infra
           ref: ${{ inputs.infra_ref }}
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
-      - uses: azure/login@v3
+      - name: Set Terraform plugin cache directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tf-plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/tf-plugin-cache" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tf-plugin-cache
+          key: tf-plugins-hub-linux-${{ hashFiles('infra/azure/.terraform.lock.hcl') }}
+          restore-keys: tf-plugins-hub-linux-
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
           client-id: ${{ env.ARM_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -105,7 +137,7 @@ jobs:
           terraform init -input=false \
             -backend-config="resource_group_name=${STATE_GROUP}" \
             -backend-config="storage_account_name=${STATE_STORAGE}" \
-            -backend-config="container_name=tfstate" \
+            -backend-config="container_name=tfstate-${ENVIRONMENT}" \
             -backend-config="key=ck-hub-${ENVIRONMENT}.tfstate" \
             -backend-config="use_azuread_auth=true" \
             -backend-config="use_oidc=true"
@@ -132,17 +164,39 @@ jobs:
             echo "Address: $(terraform output -raw hub_url)"
             echo "Container app: $(terraform output -raw container_app)"
             echo "Key Vault: $(terraform output -raw key_vault)"
+            proxy="$(terraform output -raw ingress_url 2>/dev/null || true)"
+            if [[ "$proxy" == https://* ]]; then echo "Status page: ${proxy}/status"; fi
           } >> "$GITHUB_STEP_SUMMARY"
       # The develop copy sleeps when idle, so give it time to wake up.
-      - name: Check the Hub answers
+      - name: Check the Hub answers and can sign
         if: inputs.apply
         run: |
           url="$(terraform output -raw hub_url)"
           for attempt in $(seq 1 12); do
             code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url/" || true)"
             echo "attempt ${attempt}: HTTP ${code}"
-            if [ "$code" -ge 200 ] 2>/dev/null && [ "$code" -lt 400 ]; then exit 0; fi
+            if [ "$code" -ge 200 ] 2>/dev/null && [ "$code" -lt 400 ]; then break; fi
+            if [ "$attempt" = 12 ]; then echo "The Hub at ${url} did not answer after the deploy" >&2; exit 1; fi
             sleep 10
           done
-          echo "The Hub at ${url} did not answer after the deploy" >&2
-          exit 1
+          # The proxy in front of the Hub: its own page, and the Hub through it.
+          # Production runs the Terraform of main, which may not have the output yet; it is empty when the
+          # queue is off.
+          proxy="$(terraform output -raw ingress_url 2>/dev/null || true)"
+          if [[ "$proxy" == https://* ]]; then
+            for path in /status /; do
+              # curl's own failure counts too: an answer can say 200 and never finish.
+              if ! code="$(curl -s -o /dev/null -w '%{http_code}' --retry 6 --retry-all-errors --retry-delay 10 --max-time 30 "$proxy$path")" || [ "$code" != 200 ]; then
+                echo "The proxy at ${proxy} does not answer ${path} (HTTP ${code})" >&2; exit 1
+              fi
+              echo "proxy ${path}: HTTP ${code}"
+            done
+          fi
+          # The public key route answers 200 only when the Hub holds a signing key (404 otherwise).
+          if [ "$HAS_SIGNING_KEY" = true ]; then
+            code="$(curl -s -o key.json -w '%{http_code}' --max-time 20 "$url/api/v1/config-signing-key" || true)"
+            echo "signing key route: HTTP ${code}"
+            if [ "$code" != 200 ] || ! jq -e '.public_key | length > 0' key.json > /dev/null; then
+              echo "The Hub is up but holds no signing key" >&2; exit 1
+            fi
+          fi

@@ -1,6 +1,7 @@
 variable "name" {
-  description = "Short name used in resource names. Lowercase letters and digits."
+  description = "Short name used in resource names. Lowercase letters and digits. The same in every environment: each one has its own subscription."
   type        = string
+  default     = "ckhub"
 
   validation {
     condition     = can(regex("^[a-z0-9]{3,12}$", var.name))
@@ -9,8 +10,9 @@ variable "name" {
 }
 
 variable "resource_group_name" {
-  description = "The resource group bootstrap.sh made for the Hub. Everything is created inside it, in its region."
+  description = "The resource group bootstrap.sh made for the Hub (it makes rg-ckhub in each subscription). Everything is created inside it, in its region."
   type        = string
+  default     = "rg-ckhub"
 }
 
 variable "image" {
@@ -21,6 +23,23 @@ variable "image" {
     condition     = can(regex("^ghcr\\.io/contest-keeper/ck-hub:[0-9A-Za-z._-]+$", var.image))
     error_message = "Use an image from ghcr.io/contest-keeper/ck-hub with a tag."
   }
+}
+
+variable "hub_cpu" {
+  description = "CPU of the Hub container. The Hub used about 0.3 core for 500 simulated sticks (ck-hub docs/capacity.md), so 0.25 is too small for a big contest."
+  type        = number
+  default     = 0.5
+
+  validation {
+    condition     = contains([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], var.hub_cpu)
+    error_message = "Container Apps takes 0.25 to 2 vCPU in steps of 0.25."
+  }
+}
+
+variable "hub_memory" {
+  description = "Memory of the Hub container. Container Apps wants twice the vCPU, for example 0.5 vCPU with 1Gi."
+  type        = string
+  default     = "1Gi"
 }
 
 variable "min_replicas" {
@@ -34,16 +53,44 @@ variable "min_replicas" {
   }
 }
 
-variable "db_password_version" {
-  description = "Raise this number to make a new database password. The password is kept in the private Terraform state."
-  type        = number
-  default     = 1
+variable "outage_queue" {
+  description = "Make the Service Bus queue and the proxy in front of the Hub, so what sticks send is kept while the Hub cannot take it. Turn it on (the GitHub environment variable OUTAGE_QUEUE=true) only after bootstrap.sh has run again in the subscription: before that the deploy identity may not give the queue roles, and the apply fails. Turning it off later is refused, because the namespace is protected."
+  type        = bool
+  default     = false
 }
 
-variable "allowed_client_ips" {
-  description = "Public IPv4 addresses allowed to reach the database directly, for example yours while you make the first organizer account. Leave empty otherwise."
-  type        = list(string)
-  default     = []
+variable "ingress_min_replicas" {
+  description = "0 lets the proxy in front of the Hub sleep when idle: the first requests then wait a few seconds, and a stick that gives up sends its events again but loses a heartbeat. 1 keeps it always on (about 6 USD a month)."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.ingress_min_replicas == 0 || var.ingress_min_replicas == 1
+    error_message = "The proxy keeps its status history in memory, so it runs as at most one copy: use 0 or 1."
+  }
+}
+
+variable "ingress_cpu" {
+  description = "CPU of the proxy. Not yet load tested."
+  type        = number
+  default     = 0.25
+}
+
+variable "ingress_memory" {
+  description = "Memory of the proxy. Container Apps wants twice the vCPU."
+  type        = string
+  default     = "0.5Gi"
+}
+
+variable "ingress_serves_domain" {
+  description = "Lead custom_domain to the proxy instead of the Hub. Turn it on only after the proxy answers on its own address; the name and its certificate are moved, so it does not answer for some minutes."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.ingress_serves_domain || var.outage_queue
+    error_message = "The domain can lead to the proxy only when outage_queue is on."
+  }
 }
 
 variable "tags" {
@@ -54,6 +101,13 @@ variable "tags" {
 
 variable "registry_password" {
   description = "A GitHub token with read:packages, so the Container App can pull a private image. Leave empty for a public image."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "config_signing_key" {
+  description = "The secret key the Hub signs stick settings with (the Hub's CK_CONFIG_SIGNING_KEY): the base64 seed that `cargo run -p ck-crypto --example config_key` in ck-protocol prints. Keep it in the GitHub secret CK_CONFIG_SIGNING_KEY and never in git. Leave empty and the Hub cannot sign, so Forge can only make sticks for images that accept unsigned settings. Like the database password it is kept in the Terraform state (private, Azure AD only)."
   type        = string
   default     = ""
   sensitive   = true
@@ -107,4 +161,22 @@ variable "mail_domain" {
     condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.mail_domain))
     error_message = "Use a lowercase domain such as mail.dev.contestkeeper.com."
   }
+}
+
+variable "image_publisher_subject" {
+  description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
+  type        = string
+  default     = ""
+}
+
+variable "monthly_budget" {
+  description = "A monthly cost budget for this environment's resource group, in the billing currency. Above 0 makes a budget that mails the owners and contributors of the group at 80 percent (forecast) and 100 percent. 0 makes none."
+  type        = number
+  default     = 0
+}
+
+variable "budget_start_date" {
+  description = "When the budget starts, as 2026-12-01T00:00:00Z: the first day of a month, not before the current month. Empty (the default) uses the month the budget is first made in, which is then kept. Used only with monthly_budget."
+  type        = string
+  default     = ""
 }

@@ -1,10 +1,14 @@
-# Develop: its own small copy, asleep when nobody uses it.
-name                = "ckhubdev"
-resource_group_name = "rg-ckhub-dev"
-min_replicas        = 0
-# The subscription allows one regular Container Apps environment, which kc-dash already has. Only a regular
-# one can have a custom domain, so the Hub joins it (docs/azure.md: the join permission comes first).
-shared_environment_name           = "kc-dash-env"
-shared_environment_resource_group = "rg-kc-dash"
-custom_domain                     = "hub.dev.contestkeeper.com"
-mail_domain                       = "mail.dev.contestkeeper.com"
+# Develop: its own small copy, asleep when nobody uses it. Names and domains are not set here: the names
+# default in variables.tf and the domains come from the GitHub environment variables HUB_DOMAIN and
+# MAIL_DOMAIN (see deploy.yml).
+min_replicas = 0
+# The smallest size the Hub runs in. It sleeps when idle, so it costs little; a load test of the
+# develop Hub is the only reason to raise it.
+hub_cpu    = 0.25
+hub_memory = "0.5Gi"
+# The proxy in front of the Hub sleeps when idle. 1 keeps it always on, for about 6 USD a month.
+ingress_min_replicas = 0
+# The domain leads to the proxy, so what sticks send is queued while the Hub cannot take it.
+ingress_serves_domain = true
+# The goal for develop is under 5 a month in total: Azure mails the owners when it is forecast to pass.
+monthly_budget = 5

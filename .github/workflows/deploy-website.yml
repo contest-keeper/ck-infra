@@ -45,6 +45,8 @@ jobs:
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_IN_AUTOMATION: "true"
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
+      # Per environment (empty: only the storage address).
+      TF_VAR_public_hostname: ${{ vars.WEBSITE_DOMAIN }}
       TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.cloudflare_token }}
     steps:
@@ -58,19 +60,30 @@ jobs:
             develop|main) ;;
             *) echo "infra_ref must be develop or main" >&2; exit 1 ;;
           esac
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: contest-keeper/ck-infra
           ref: ${{ inputs.infra_ref }}
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ inputs.artifact }}
           path: site-dist
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
           terraform_wrapper: false
-      - uses: azure/login@v3
+      - name: Set Terraform plugin cache directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tf-plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/tf-plugin-cache" >> "$GITHUB_ENV"
+      # Terraform only uses cached providers it can check against a lockfile; an infra_ref without one gains nothing.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: hashFiles('infra/website/.terraform.lock.hcl') != ''
+        with:
+          path: ${{ runner.temp }}/tf-plugin-cache
+          key: tf-plugins-website-linux-${{ hashFiles('infra/website/.terraform.lock.hcl') }}
+          restore-keys: tf-plugins-website-linux-
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
           client-id: ${{ env.ARM_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -84,7 +97,7 @@ jobs:
           terraform init -input=false \
             -backend-config="resource_group_name=${STATE_GROUP}" \
             -backend-config="storage_account_name=${STATE_STORAGE}" \
-            -backend-config="container_name=tfstate" \
+            -backend-config="container_name=tfstate-${ENVIRONMENT}" \
             -backend-config="key=ck-website-${ENVIRONMENT}.tfstate" \
             -backend-config="use_azuread_auth=true" \
             -backend-config="use_oidc=true"
@@ -93,7 +106,7 @@ jobs:
           echo "SITE_URL=$(terraform output -raw public_url)" >> "$GITHUB_ENV"
       - name: Upload the site
         run: |
-          az storage blob upload-batch --account-name "$ACCOUNT" --auth-mode key \
+          az storage blob upload-batch --account-name "$ACCOUNT" --auth-mode login \
             --destination "\$web" --source site-dist --overwrite --only-show-errors
       - name: Show the address
         run: |
