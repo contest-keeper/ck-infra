@@ -234,5 +234,7 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
 - **Updating the Hub** is running the workflow with a new version. Rolling back is running it with the old one.
 - **Destroying.** The Cosmos DB account has `prevent_destroy`, so `terraform destroy` stops at it. To delete the
-  data on purpose, remove that `lifecycle` block in `infra/azure/cosmos.tf` and apply, then destroy: this removes everything, including the data. The Key Vault has purge
+  data on purpose, remove that `lifecycle` block in `infra/azure/cosmos.tf` and apply, then destroy: this removes everything, including the data. If `outage_queue` is on, the Service Bus namespace in
+  `infra/azure/queue.tf` has the same `prevent_destroy`: remove its `lifecycle` block too, which also deletes the
+  messages waiting in the queue. The Key Vault has purge
   protection, so its name stays reserved for 30 days.
