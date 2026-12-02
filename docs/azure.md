@@ -236,5 +236,7 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **Destroying.** The Cosmos DB account has `prevent_destroy`, so `terraform destroy` stops at it. To delete the
   data on purpose, remove that `lifecycle` block in `infra/azure/cosmos.tf` and apply, then destroy: this removes everything, including the data. If `outage_queue` is on, the Service Bus namespace in
   `infra/azure/queue.tf` has the same `prevent_destroy`: remove its `lifecycle` block too, which also deletes the
-  messages waiting in the queue. The Key Vault has purge
-  protection, so its name stays reserved for 30 days.
+  messages waiting in the queue. The Key Vault (`azurerm_key_vault.this`) and the downloads storage account
+  (`azurerm_storage_account.downloads`), both in `infra/azure/main.tf`, have `prevent_destroy` too: remove their
+  `lifecycle` blocks as well, which deletes the secrets and the recordings kept there. Keep all of these safeguards
+  for ordinary deployments. The Key Vault has purge protection, so its name stays reserved for 30 days.
