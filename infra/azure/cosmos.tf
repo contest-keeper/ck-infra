@@ -24,6 +24,19 @@ resource "azurerm_cosmosdb_account" "this" {
     failover_priority = 0
   }
 
+  # Sonar S6378: a managed identity of its own. It is free and nothing uses it yet.
+  identity {
+    type = "SystemAssigned"
+  }
+
+  # Sonar S6364: keep a week of backups, one copy a day. The first two copies are free; the other five are
+  # billed per GB, which is cents while the database is small.
+  backup {
+    type                = "Periodic"
+    interval_in_minutes = 1440
+    retention_in_hours  = 168
+  }
+
   # A plan that would delete or replace the account (and its data) fails here.
   lifecycle {
     prevent_destroy = true
