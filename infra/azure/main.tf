@@ -71,6 +71,11 @@ resource "azurerm_storage_account" "downloads" {
   shared_access_key_enabled = false
   tags                      = merge(var.tags, { component = "downloads" })
 
+  # Sonar S6378: a managed identity of its own. It is free and nothing uses it yet.
+  identity {
+    type = "SystemAssigned"
+  }
+
   # A plan that would delete or replace the account (and the recordings in it) fails here.
   lifecycle {
     prevent_destroy = true

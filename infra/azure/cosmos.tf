@@ -1,4 +1,4 @@
-# The Hub's future database: Azure Cosmos DB on the free tier (1000 RU/s and 25 GB free for the life of the
+# The Hub's database: Azure Cosmos DB on the free tier (1000 RU/s and 25 GB free for the life of the
 # account; only one account per subscription can have it). #
 # Free tier is a provisioned-throughput account. Serverless is another capacity mode that cannot be switched on
 # an existing account: to move later, make a new account and copy the data.
@@ -22,6 +22,19 @@ resource "azurerm_cosmosdb_account" "this" {
   geo_location {
     location          = data.azurerm_resource_group.this.location
     failover_priority = 0
+  }
+
+  # Sonar S6378: a managed identity of its own. It is free and nothing uses it yet.
+  identity {
+    type = "SystemAssigned"
+  }
+
+  # Sonar S6364: keep a week of backups, one copy a day. The first two copies are free; the other five are
+  # billed per GB, which is cents while the database is small.
+  backup {
+    type                = "Periodic"
+    interval_in_minutes = 1440
+    retention_in_hours  = 168
   }
 
   # A plan that would delete or replace the account (and its data) fails here.
