@@ -25,6 +25,11 @@ resource "azurerm_storage_account" "site" {
   # and Terraform reads/configures the static website over Entra ID (storage_use_azuread = true).
   shared_access_key_enabled = false
   tags                      = var.tags
+
+  # Sonar S6378: a managed identity of its own. It is free and nothing uses it yet.
+  identity {
+    type = "SystemAssigned"
+  }
 }
 
 resource "azurerm_storage_account_static_website" "site" {
