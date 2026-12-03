@@ -29,8 +29,10 @@ and it publishes the develop Forge installer for the site's download button.
 
 ```mermaid
 flowchart LR
-  hubrepo["ck-hub merge or release"] -->|deploy-azure.yml, image ghcr.io/contest-keeper/ck-hub| azure["Azure: Container Apps, Cosmos DB, Key Vault, mail, storage"]
+  hubrepo["ck-hub merge to develop"] -->|deploy.yml, image ghcr.io/contest-keeper/ck-hub| azure["Azure: Container Apps, Cosmos DB, Key Vault, mail, storage"]
+  manual["run by hand"] -->|deploy-azure.yml| azure
   siterepo["ck-website merge to develop"] -->|deploy-website.yml| site["develop website"]
+  forgerepo["ck-forge merge to develop"] -->|publish-download.yml| download["develop Forge installer, private storage"]
 ```
 
 ## Deploy the Hub
@@ -42,10 +44,18 @@ publishes with an SBOM and a signed build provenance attestation. Pin a version 
 ### Azure
 
 Run `infra/azure/bootstrap.sh` once, set the GitHub variables and environments it prints, then let
-`ck-hub` deploy: every merge to `develop` goes to the develop environment, every release to production.
+`ck-hub` deploy: every merge to `develop` goes to the develop environment. Production is deployed by hand
+with the **Deploy to Azure** workflow ([`deploy-azure.yml`](.github/workflows/deploy-azure.yml)).
 On Azure the Hub can answer on its own domain with a managed certificate (DNS records are made in
 Cloudflare by the deploy) and sends mail through Azure Communication Services Email
 ([`infra/azure/mail.tf`](infra/azure/mail.tf)). Details: [`docs/azure.md`](docs/azure.md).
+
+With the GitHub environment variable `OUTAGE_QUEUE=true`, the deploy also makes a Service Bus queue and a proxy
+in front of the Hub ([`queue.tf`](infra/azure/queue.tf), [`ingress.tf`](infra/azure/ingress.tf)): it keeps what
+sticks send while the Hub cannot take it and serves `/status`. Run `bootstrap.sh` again before turning it on;
+it cannot simply be turned off again. The `develop` settings put the domain on this proxy, so they need it on.
+Cosmos DB is backed up daily and the copies are kept for a week. With `monthly_budget` above 0, Azure mails a
+cost warning ([`budget.tf`](infra/azure/budget.tf)).
 
 ## Test
 
