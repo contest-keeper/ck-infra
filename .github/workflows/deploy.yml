@@ -107,6 +107,11 @@ jobs:
           if [ "$ENVIRONMENT" = production ] && [ "$HAS_SIGNING_KEY" != true ]; then
             echo "production needs the config_signing_key secret: the caller must pass it" >&2; exit 1
           fi
+          # ck-hub and ck-infra both deploy production. Where one of them lacks a variable, its deploy would
+          # remove the domain, the mail or their DNS records.
+          if [ "$ENVIRONMENT" = production ] && { [ -z "$TF_VAR_custom_domain" ] || [ -z "$TF_VAR_mail_domain" ] || [ -z "$TF_VAR_cloudflare_zone_id" ]; }; then
+            echo "production needs the variables HUB_DOMAIN, MAIL_DOMAIN and CLOUDFLARE_ZONE_ID in the calling repository" >&2; exit 1
+          fi
         working-directory: .
       # The Terraform lives here, whichever repository called this workflow.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
