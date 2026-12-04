@@ -39,7 +39,7 @@ admin rights on the GitHub organization.
 
    ```sh
    az login
-   bash infra/azure/bootstrap.sh              # optional: location, GitHub owner
+   bash infra/azure/bootstrap.sh <develop|production> <location>   # optional third: GitHub owner
    ```
 
    It makes the resource groups, a locked-down storage account for the Terraform state, and one Entra application
@@ -52,7 +52,8 @@ admin rights on the GitHub organization.
    identifiers, not secrets.
 
 3. **Make the environments** `develop` and `production` in both `ck-hub` and `ck-infra` (Settings,
-   Environments). On `production`, add yourself as a required reviewer and allow deployments from `main` only. On
+   Environments). On `production`, add yourself as a required reviewer and allow deployments from `main` only in
+   `ck-infra` and from `develop` only in `ck-hub` (its releases are tagged and built from `develop`). On
    `develop`, allow the `develop` branch only. These rules are what decide who can deploy: Azure trusts the
    environment name.
 

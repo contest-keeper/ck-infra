@@ -180,7 +180,8 @@ resource "azurerm_log_analytics_workspace" "this" {
   location            = data.azurerm_resource_group.this.location
   sku                 = "PerGB2018"
   retention_in_days   = 30
-  # A crash loop or a flood of requests cannot run up a bill: past the cap, logs are dropped until the next day.
+  # Limits what a crash loop or a flood of requests can cost: past the cap, logs are dropped until the next day.
+  # Best effort, not a spending limit: Azure stops with some delay and bills what got in.
   daily_quota_gb = var.log_daily_quota_gb
   tags           = var.tags
 }

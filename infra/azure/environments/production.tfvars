@@ -12,7 +12,7 @@ ingress_min_replicas = 1
 # The domain leads to the proxy from the first deploy, so what sticks send is queued while the Hub cannot take it.
 # The plan fails unless the GitHub environment variable OUTAGE_QUEUE is true.
 ingress_serves_domain = true
-# At most about 4.5 GB of logs a month, under the 5 GB Log Analytics takes in for free.
+# About 4.5 GB of logs a month, under the 5 GB Log Analytics takes in for free. A burst can overshoot and be billed.
 log_daily_quota_gb = 0.15
 # Azure mails the owners and contributors of the resource group when the month's cost is forecast to pass this, and
 # again when it does, in the billing currency of the subscription. It warns, it does not stop anything.
