@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Short name used in resource names. Lowercase letters and digits, at most 14. The same in every environment: each one has its own subscription."
+  description = "Short name used in resource names. Lowercase letters and digits, at most 14. Different in every environment: it names the Cloudflare Worker, and all environments share one Cloudflare account."
   type        = string
   default     = "ckweb"
 
