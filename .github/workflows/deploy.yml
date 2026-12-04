@@ -14,7 +14,8 @@ name: Deploy Hub (reusable)
 #   OUTAGE_QUEUE   (per environment: true makes the queue and the proxy in front of the Hub. Run bootstrap.sh first)
 #   HUB_DOMAIN, MAIL_DOMAIN   (per environment: where the Hub answers and sends mail from, for example hub.dev.contestkeeper.com
 #                              and mail.dev.contestkeeper.com. Empty: no custom domain / no mail)
-#   IMAGE_PUBLISHER_SUBJECT   (develop: the GitHub OIDC subject of the ck-os image workflow. Empty: no publisher identity)
+#   IMAGE_PUBLISHER_SUBJECT   (per environment: the GitHub OIDC subject of the ck-os image workflow in that environment
+#                              of ck-os. Empty: no publisher identity)
 #   CLOUDFLARE_ZONE_ID   (the zone of the custom domain; not a secret. Empty: Terraform makes no DNS records)
 
 on:
@@ -45,7 +46,7 @@ on:
         description: Cloudflare API token that may edit DNS in the zone of the custom domain, and nothing else
         required: false
       config_signing_key:
-        description: The key the Hub signs stick settings with (base64 seed). Empty means the Hub cannot sign.
+        description: The key the Hub signs stick settings with (base64 seed), one per environment (production callers pass the secret CK_CONFIG_SIGNING_KEY_PRODUCTION). Empty means the Hub cannot sign.
         required: false
       # Not used any more (the database is Cosmos DB). Kept so callers that still pass it do not fail; ck-hub drops it.
       neon_api_key:
@@ -105,6 +106,11 @@ jobs:
           # Without the key Terraform removes it from the Hub, and the Hub then cannot sign stick settings.
           if [ "$ENVIRONMENT" = production ] && [ "$HAS_SIGNING_KEY" != true ]; then
             echo "production needs the config_signing_key secret: the caller must pass it" >&2; exit 1
+          fi
+          # ck-hub and ck-infra both deploy production. Where one of them lacks a variable, its deploy would
+          # remove the domain, the mail or their DNS records.
+          if [ "$ENVIRONMENT" = production ] && { [ -z "$TF_VAR_custom_domain" ] || [ -z "$TF_VAR_mail_domain" ] || [ -z "$TF_VAR_cloudflare_zone_id" ]; }; then
+            echo "production needs the variables HUB_DOMAIN, MAIL_DOMAIN and CLOUDFLARE_ZONE_ID in the calling repository" >&2; exit 1
           fi
         working-directory: .
       # The Terraform lives here, whichever repository called this workflow.

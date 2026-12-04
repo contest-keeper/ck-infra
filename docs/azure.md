@@ -35,26 +35,28 @@ The version is never typed by hand. Rolling back is running **Deploy to Azure** 
 You need the Azure CLI, the GitHub CLI, a subscription where you may create resources and role assignments, and
 admin rights on the GitHub organization.
 
-1. **Sign in and run the bootstrap** (it asks before it does anything):
+1. **Make the environments first**: `develop` and `production` in `ck-hub`, `ck-infra`, `ck-forge` and
+   `ck-website` (Settings, Environments). On `production`, add yourself as a required reviewer and allow deployments
+   from `main` only in `ck-infra` and `ck-website`, and from `develop` only in `ck-hub` and `ck-forge` (their
+   releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
+   decide who can deploy: Azure trusts the environment name. Do this before the bootstrap: until the rules exist,
+   any job naming the environment can sign in.
+
+2. **Sign in and run the bootstrap** (it asks before it does anything):
 
    ```sh
    az login
-   bash infra/azure/bootstrap.sh              # optional: location, GitHub owner
+   bash infra/azure/bootstrap.sh <develop|production> <location>   # optional third: GitHub owner
    ```
 
    It makes the resource groups, a locked-down storage account for the Terraform state, and one Entra application
    per environment that GitHub Actions signs in as through OIDC. There is **no client secret** to store or
-   rotate: each application only trusts tokens GitHub issues for that environment of `ck-hub` or `ck-infra`,
-   and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
+   rotate: each application only trusts tokens GitHub issues for that environment of `ck-hub`, `ck-infra`,
+   `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
-2. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
+3. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
    identifiers, not secrets.
-
-3. **Make the environments** `develop` and `production` in both `ck-hub` and `ck-infra` (Settings,
-   Environments). On `production`, add yourself as a required reviewer and allow deployments from `main` only. On
-   `develop`, allow the `develop` branch only. These rules are what decide who can deploy: Azure trusts the
-   environment name.
 
 4. **Make the Hub image public.** On GitHub: the organization's Packages, `ck-hub`, Package settings, change
    visibility to public, so Azure can pull it without a stored token. (It is open source; nothing secret is in the
@@ -66,29 +68,28 @@ admin rights on the GitHub organization.
 
 ## First organizer account
 
-The Hub has no default account. Make one with a command that asks for the password at a prompt (it is never
-an argument). The container signs in to Cosmos DB with the Hub's identity, so run it there:
-
-```sh
-az containerapp exec -g <rg-ckhub or rg-ckhub-dev> -n <container app name, shown in the deploy summary>   --command "/ck-hub create-user admin"
-```
-
-Not verified yet: the image has no shell (it is a minimal image), and `exec` has to start the program
-directly with a terminal for the password prompt. If it does not work, use the fallback below.
-
-**Fallback, from your own PC.** Account keys are off, so give your own Azure user the data role on the Cosmos DB
-account, sign in, and run `ck-hub` (built from the `ck-hub` repository) with the account's address
-(`terraform output -raw cosmos_endpoint`) and region. The Hub then signs in with your `az login`:
+The Hub has no default account. The account name is an email address, and the password (at least 12 characters) is
+asked for at a prompt, never taken as an argument. Account keys are off, so from your own PC give your Azure user the
+data role on the Cosmos DB account, make the accounts with `ck-hub` (built from the `ck-hub` repository; it signs in
+with your `az login`, so select the environment's subscription first), and remove the role again:
 
 ```sh
 az login
-az cosmosdb sql role assignment create -g <rg-ckhub or rg-ckhub-dev> -a <cosmos account>   --role-definition-id 00000000-0000-0000-0000-000000000002   --principal-id "$(az ad signed-in-user show --query id -o tsv)" --scope "/"
-ck-hub create-user admin --cosmos-endpoint "<cosmos endpoint>" --cosmos-region "<region>"
+az account set --subscription <subscription id>
+# In Git Bash, MSYS_NO_PATHCONV=1 keeps the scope "/" from being turned into a Windows path.
+MSYS_NO_PATHCONV=1 az cosmosdb sql role assignment create -g rg-ckhub -a <cosmos account> --role-definition-id 00000000-0000-0000-0000-000000000002   --principal-id "$(az ad signed-in-user show --query id -o tsv)" --scope "/"
+db=(--cosmos-endpoint "https://<cosmos account>.documents.azure.com:443/" --cosmos-region "<region>")
+ck-hub create-user you@example.org "${db[@]}"
+ck-hub make-staff you@example.org "${db[@]}"                                  # the Platform panel on the page
+ck-hub create-org <slug> --name "<Name>" --owner you@example.org "${db[@]}"    # an account in no organization has no access
+az cosmosdb sql role assignment list -g rg-ckhub -a <cosmos account> -o table
+az cosmosdb sql role assignment delete -g rg-ckhub -a <cosmos account> --role-assignment-id <its id> --yes
 ```
 
-Not verified yet. Remove the role assignment afterwards.
+Not verified against Azure yet. Running `/ck-hub create-user` inside the container with `az containerapp exec` is not
+verified either: the password prompt needs a terminal.
 
-Then tell the Hub about your sticks from Keeper Forge (`ck-forge registry push --hub <address> --user admin`).
+Then, as an owner or admin of an organization, tell the Hub about your sticks from Keeper Forge (`ck-forge registry push --hub <address> --user you@example.org`).
 
 ## A name of your own for the Hub
 
@@ -173,11 +174,11 @@ Cloudflare:
 The Worker makes the request itself because storage answers only to its own host name, and rewriting the Host
 header with an origin rule is not available on every Cloudflare plan (the free plan refuses it). The Worker
 checks the storage certificate like any browser. The free Workers plan allows 100,000 requests a day, plenty
-for a development copy of a website. Production publishes to GitHub Pages instead (the website repository's
-`pages.yml`) and needs none of this.
+for a development copy of a website. Production works the same way, on `contestkeeper.com`: the website repository's
+`production.yml` deploys it from `main`.
 
-What the deploy needs, in the calling repository (`ck-website`): the variables `CLOUDFLARE_ZONE_ID` and
-`CLOUDFLARE_ACCOUNT_ID` (neither is secret) and, in the GitHub environment `develop`, the secret
+What the deploy needs, in the calling repository (`ck-website`): the variables `CLOUDFLARE_ZONE_ID`,
+`CLOUDFLARE_ACCOUNT_ID` and `WEBSITE_DOMAIN` (none is secret) and, in the GitHub environment being deployed, the secret
 `CLOUDFLARE_API_TOKEN`. The token needs Zone > DNS > Edit and Zone > Workers Routes > Edit on that one zone, and
 Account > Workers Scripts > Edit on the account, and nothing else.
 
