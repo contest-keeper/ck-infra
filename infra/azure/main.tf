@@ -180,7 +180,9 @@ resource "azurerm_log_analytics_workspace" "this" {
   location            = data.azurerm_resource_group.this.location
   sku                 = "PerGB2018"
   retention_in_days   = 30
-  tags                = var.tags
+  # A crash loop or a flood of requests cannot run up a bill: past the cap, logs are dropped until the next day.
+  daily_quota_gb = var.log_daily_quota_gb
+  tags           = var.tags
 }
 
 # Send Key Vault audit events to the Hub's Log Analytics workspace so secret reads and key operations are logged.
@@ -466,7 +468,8 @@ resource "terraform_data" "hub_certificate" {
 # ---------------------------------------------------------------- image publisher
 
 # The identity the Keeper OS image workflow (ck-os) signs in as to upload an image to the downloads container.
-# Only when image_publisher_subject is set (develop); production gets its images through a release instead.
+# Only when image_publisher_subject is set. ck-os signs in from its develop environment for develop builds and from
+# its production environment for releases, so each environment names its own subject.
 resource "azurerm_user_assigned_identity" "image_publisher" {
   count               = var.image_publisher_subject != "" ? 1 : 0
   name                = "id-${local.base}-image-publish"

@@ -37,4 +37,5 @@ jobs:
     secrets:
       registry_token: ${{ secrets.GHCR_PULL_TOKEN }}
       cloudflare_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      config_signing_key: ${{ secrets.CK_CONFIG_SIGNING_KEY }}
+      # Production signs with its own key. Never fall back to the develop key: sticks would accept develop-signed settings.
+      config_signing_key: ${{ inputs.environment == 'production' && secrets.CK_CONFIG_SIGNING_KEY_PRODUCTION || inputs.environment == 'develop' && secrets.CK_CONFIG_SIGNING_KEY || '' }}

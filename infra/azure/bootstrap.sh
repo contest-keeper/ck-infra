@@ -28,12 +28,10 @@ case "${1:-}" in
 esac
 location="${2:?Give the region, for example germanywestcentral: a new subscription may not accept every region}"
 owner="${3:-contest-keeper}"
-# The repositories whose workflows deploy: ck-hub after its builds and releases, ck-infra by hand.
-repos=("ck-hub" "ck-infra")
-# Reusable workflows read the variables and sign in as the repository that calls them: the website and Forge call the
-# develop deploy and publish workflows too.
-deploy_repos=("${repos[@]}")
-[[ "${1:-}" == develop ]] && deploy_repos+=("ck-forge" "ck-website")
+# The repositories whose workflows sign in: ck-hub after its builds and releases, ck-infra by hand, ck-website to
+# publish the site, ck-forge to publish downloads (and, for releases, to keep its update key in the Key Vault).
+# Reusable workflows read the variables and sign in as the repository that calls them.
+deploy_repos=("ck-hub" "ck-infra" "ck-forge" "ck-website")
 state_group="rg-ckhub-tfstate"
 # The subscription is the environment, so the group has the same name in each (must match variables.tf).
 env_group="rg-ckhub"
@@ -182,7 +180,6 @@ differ per environment, so they are variables of the ${environments[0]} environm
 EOF
 for repo in "${deploy_repos[@]}"; do
   cat <<EOF
-  gh api -X PUT repos/${owner}/${repo}/environments/${environments[0]} --silent
   gh variable set AZURE_SUBSCRIPTION_ID  --repo ${owner}/${repo} --env ${environments[0]} --body "${subscription_id}"
   gh variable set TFSTATE_RESOURCE_GROUP --repo ${owner}/${repo} --env ${environments[0]} --body "${state_group}"
   gh variable set TFSTATE_STORAGE        --repo ${owner}/${repo} --env ${environments[0]} --body "${storage_account}"
@@ -190,10 +187,16 @@ EOF
 done
 cat <<EOF
 
-Remove the old organization variables AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP and TFSTATE_STORAGE, so no
-environment can fall back to another subscription. Then, in each of ${deploy_repos[*]} (Settings > Environments),
-set the rules of ${environments[0]}. Production: add yourself as a required reviewer and allow deployments from
-the main branch only. Develop: allow the develop branch only. See docs/azure.md.
+Remove the old repository and organization variables AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP and TFSTATE_STORAGE,
+so no environment can fall back to another subscription.
+
+Before running the commands above, make each missing environment ${environments[0]} (Settings > Environments) in
+${deploy_repos[*]} and set its rules. Azure trusts the environment name, so these rules decide who can deploy.
+  develop:    allow the develop branch only.
+  production: add yourself as a required reviewer, and allow deployments from
+                main     in ck-infra and ck-website
+                develop  in ck-hub and ck-forge (their releases are tagged and built from develop)
+See docs/azure.md.
 
 For a deploy from your own PC, copy backend.hcl.example to backend.hcl with the same state values.
 EOF
