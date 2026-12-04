@@ -28,12 +28,11 @@ case "${1:-}" in
 esac
 location="${2:?Give the region, for example germanywestcentral: a new subscription may not accept every region}"
 owner="${3:-contest-keeper}"
-# The repositories whose workflows deploy: ck-hub after its builds and releases, ck-infra by hand.
-repos=("ck-hub" "ck-infra")
-# Reusable workflows read the variables and sign in as the repository that calls them: the website and Forge call the
-# develop deploy and publish workflows too.
-deploy_repos=("${repos[@]}")
-[[ "${1:-}" == develop ]] && deploy_repos+=("ck-forge" "ck-website")
+# The repositories whose workflows sign in: ck-hub after its builds and releases, ck-infra by hand, ck-website to
+# publish the site, ck-forge to publish downloads (and, for releases, to keep its update key in the Key Vault).
+# Reusable workflows read the variables and sign in as the repository that calls them. All of them get the one deploy
+# identity of the environment, so the environment's rules in each repository are what guard it.
+deploy_repos=("ck-hub" "ck-infra" "ck-forge" "ck-website")
 state_group="rg-ckhub-tfstate"
 # The subscription is the environment, so the group has the same name in each (must match variables.tf).
 env_group="rg-ckhub"
@@ -41,6 +40,7 @@ env_group="rg-ckhub"
 subscription_id=$(az account show --query id -o tsv)
 tenant_id=$(az account show --query tenantId -o tsv)
 echo "Subscription: $(az account show --query name -o tsv) ($subscription_id)"
+echo "First: the ${environments[0]} environment and its rules must already exist in ${deploy_repos[*]} (docs/azure.md)."
 read -r -p "Set up Keeper Hub (${environments[0]}) in this subscription? [y/N] " answer
 [[ "$answer" == "y" || "$answer" == "Y" ]] || { echo "Stopped."; exit 1; }
 
@@ -192,12 +192,12 @@ cat <<EOF
 Remove the old repository and organization variables AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP and TFSTATE_STORAGE,
 so no environment can fall back to another subscription.
 
-Before running the commands above, make each missing environment ${environments[0]} (Settings > Environments) in
-${deploy_repos[*]} and set its rules. Azure trusts the environment name, so these rules decide who can deploy.
+Check that the ${environments[0]} environment (Settings > Environments) exists with these rules in
+${deploy_repos[*]}. Azure trusts the environment name, so these rules decide who can deploy.
   develop:    allow the develop branch only.
   production: add yourself as a required reviewer, and allow deployments from
-                main     in ck-infra
-                develop  in ck-hub (its releases are tagged and built from develop)
+                main     in ck-infra and ck-website
+                develop  in ck-hub and ck-forge (their releases are tagged and built from develop)
 See docs/azure.md.
 
 For a deploy from your own PC, copy backend.hcl.example to backend.hcl with the same state values.
