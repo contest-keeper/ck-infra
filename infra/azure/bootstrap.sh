@@ -182,7 +182,6 @@ differ per environment, so they are variables of the ${environments[0]} environm
 EOF
 for repo in "${deploy_repos[@]}"; do
   cat <<EOF
-  gh api -X PUT repos/${owner}/${repo}/environments/${environments[0]} --silent
   gh variable set AZURE_SUBSCRIPTION_ID  --repo ${owner}/${repo} --env ${environments[0]} --body "${subscription_id}"
   gh variable set TFSTATE_RESOURCE_GROUP --repo ${owner}/${repo} --env ${environments[0]} --body "${state_group}"
   gh variable set TFSTATE_STORAGE        --repo ${owner}/${repo} --env ${environments[0]} --body "${storage_account}"
@@ -190,10 +189,16 @@ EOF
 done
 cat <<EOF
 
-Remove the old organization variables AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP and TFSTATE_STORAGE, so no
-environment can fall back to another subscription. Then, in each of ${deploy_repos[*]} (Settings > Environments),
-set the rules of ${environments[0]}. Production: add yourself as a required reviewer and allow deployments from
-the main branch only. Develop: allow the develop branch only. See docs/azure.md.
+Remove the old repository and organization variables AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP and TFSTATE_STORAGE,
+so no environment can fall back to another subscription.
+
+Before running the commands above, make each missing environment ${environments[0]} (Settings > Environments) in
+${deploy_repos[*]} and set its rules. Azure trusts the environment name, so these rules decide who can deploy.
+  develop:    allow the develop branch only.
+  production: add yourself as a required reviewer, and allow deployments from
+                main     in ck-infra
+                develop  in ck-hub (its releases are tagged and built from develop)
+See docs/azure.md.
 
 For a deploy from your own PC, copy backend.hcl.example to backend.hcl with the same state values.
 EOF
