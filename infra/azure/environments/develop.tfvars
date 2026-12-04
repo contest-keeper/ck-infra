@@ -12,3 +12,5 @@ ingress_min_replicas = 0
 ingress_serves_domain = true
 # The goal for develop is under 5 a month in total: Azure mails the owners when it is forecast to pass.
 monthly_budget = 5
+# The legal pages the Hub links to.
+legal_url = "https://dev.contestkeeper.com/legal"

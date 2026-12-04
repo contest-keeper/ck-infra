@@ -335,6 +335,16 @@ resource "azurerm_container_app" "hub" {
         value = azurerm_storage_container.recordings.name
       }
 
+      # The privacy notice and the terms the page and the mail link to.
+      dynamic "env" {
+        for_each = var.legal_url != "" ? [1] : []
+
+        content {
+          name  = "CK_LEGAL_URL"
+          value = var.legal_url
+        }
+      }
+
       # What waited while the Hub could not be reached.
       dynamic "env" {
         for_each = var.outage_queue ? [1] : []
