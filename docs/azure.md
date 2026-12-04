@@ -173,11 +173,11 @@ Cloudflare:
 The Worker makes the request itself because storage answers only to its own host name, and rewriting the Host
 header with an origin rule is not available on every Cloudflare plan (the free plan refuses it). The Worker
 checks the storage certificate like any browser. The free Workers plan allows 100,000 requests a day, plenty
-for a development copy of a website. Production publishes to GitHub Pages instead (the website repository's
-`pages.yml`) and needs none of this.
+for a development copy of a website. Production works the same way, on `contestkeeper.com`: the website repository's
+`production.yml` deploys it from `main`.
 
-What the deploy needs, in the calling repository (`ck-website`): the variables `CLOUDFLARE_ZONE_ID` and
-`CLOUDFLARE_ACCOUNT_ID` (neither is secret) and, in the GitHub environment `develop`, the secret
+What the deploy needs, in the calling repository (`ck-website`): the variables `CLOUDFLARE_ZONE_ID`,
+`CLOUDFLARE_ACCOUNT_ID` and `WEBSITE_DOMAIN` (none is secret) and, in the GitHub environment being deployed, the secret
 `CLOUDFLARE_API_TOKEN`. The token needs Zone > DNS > Edit and Zone > Workers Routes > Edit on that one zone, and
 Account > Workers Scripts > Edit on the account, and nothing else.
 
