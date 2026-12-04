@@ -35,7 +35,14 @@ The version is never typed by hand. Rolling back is running **Deploy to Azure** 
 You need the Azure CLI, the GitHub CLI, a subscription where you may create resources and role assignments, and
 admin rights on the GitHub organization.
 
-1. **Sign in and run the bootstrap** (it asks before it does anything):
+1. **Make the environments first**: `develop` and `production` in `ck-hub`, `ck-infra`, `ck-forge` and
+   `ck-website` (Settings, Environments). On `production`, add yourself as a required reviewer and allow deployments
+   from `main` only in `ck-infra` and `ck-website`, and from `develop` only in `ck-hub` and `ck-forge` (their
+   releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
+   decide who can deploy: Azure trusts the environment name. Do this before the bootstrap: until the rules exist,
+   any job naming the environment can sign in.
+
+2. **Sign in and run the bootstrap** (it asks before it does anything):
 
    ```sh
    az login
@@ -48,14 +55,8 @@ admin rights on the GitHub organization.
    `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
-2. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
+3. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
    identifiers, not secrets.
-
-3. **Make the environments** `develop` and `production` in `ck-hub`, `ck-infra`, `ck-forge` and `ck-website`
-   (Settings, Environments). On `production`, add yourself as a required reviewer and allow deployments from `main`
-   only in `ck-infra` and `ck-website`, and from `develop` only in `ck-hub` and `ck-forge` (their releases are tagged
-   and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what decide who can deploy: Azure trusts the
-   environment name.
 
 4. **Make the Hub image public.** On GitHub: the organization's Packages, `ck-hub`, Package settings, change
    visibility to public, so Azure can pull it without a stored token. (It is open source; nothing secret is in the

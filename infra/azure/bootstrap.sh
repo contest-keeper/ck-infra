@@ -40,6 +40,7 @@ env_group="rg-ckhub"
 subscription_id=$(az account show --query id -o tsv)
 tenant_id=$(az account show --query tenantId -o tsv)
 echo "Subscription: $(az account show --query name -o tsv) ($subscription_id)"
+echo "First: the ${environments[0]} environment and its rules must already exist in ${deploy_repos[*]} (docs/azure.md)."
 read -r -p "Set up Keeper Hub (${environments[0]}) in this subscription? [y/N] " answer
 [[ "$answer" == "y" || "$answer" == "Y" ]] || { echo "Stopped."; exit 1; }
 
@@ -191,8 +192,8 @@ cat <<EOF
 Remove the old repository and organization variables AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP and TFSTATE_STORAGE,
 so no environment can fall back to another subscription.
 
-Before running the commands above, make each missing environment ${environments[0]} (Settings > Environments) in
-${deploy_repos[*]} and set its rules. Azure trusts the environment name, so these rules decide who can deploy.
+Check that the ${environments[0]} environment (Settings > Environments) exists with these rules in
+${deploy_repos[*]}. Azure trusts the environment name, so these rules decide who can deploy.
   develop:    allow the develop branch only.
   production: add yourself as a required reviewer, and allow deployments from
                 main     in ck-infra and ck-website
