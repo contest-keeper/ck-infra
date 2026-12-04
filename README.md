@@ -17,6 +17,7 @@ The app repositories only hold code.</p>
 </p>
 
 <p align="center">
+  <a href="#how-it-fits">How it fits</a> ·
   <a href="#deploy-the-hub">Deploy the Hub</a> ·
   <a href="docs/azure.md">Azure guide</a> ·
   <a href="https://github.com/contest-keeper/ck-hub">Keeper Hub</a> ·
@@ -27,12 +28,35 @@ Today it deploys Keeper Hub ([`ck-hub`](https://github.com/contest-keeper/ck-hub
 website ([`ck-website`](https://github.com/contest-keeper/ck-website), [`infra/website`](infra/website)),
 and it publishes the develop Forge installer for the site's download button.
 
+It is for whoever runs these services. It is a work in progress.
+
+## How it fits
+
 ```mermaid
 flowchart LR
-  hubrepo["ck-hub merge to develop"] -->|deploy.yml, image ghcr.io/contest-keeper/ck-hub| azure["Azure: Container Apps, Cosmos DB, Key Vault, mail, storage"]
-  manual["run by hand"] -->|deploy-azure.yml| azure
-  siterepo["ck-website merge to develop"] -->|deploy-website.yml| site["develop website"]
-  forgerepo["ck-forge merge to develop"] -->|publish-download.yml| download["develop Forge installer, private storage"]
+    Forge["Keeper Forge"] -->|writes| Stick["USB stick<br/>Keeper OS + ck-agent"]
+    Forge -->|registers sticks| Hub["Keeper Hub"]
+    Stick -->|signed reports| Hub
+    Hub -->|commands| Stick
+    Stick -->|submissions| Judge["Judge<br/>Codeforces, vJudge"]
+    Judge -->|submission list| Hub
+```
+
+[Keeper Forge](https://github.com/contest-keeper/ck-forge) prepares the sticks,
+[Keeper OS](https://github.com/contest-keeper/ck-os) runs on them,
+[Keeper Hub](https://github.com/contest-keeper/ck-hub) collects what they report and compares it with
+the judge. They share the code in [ck-protocol](https://github.com/contest-keeper/ck-protocol); the Hub is
+deployed with [ck-infra](https://github.com/contest-keeper/ck-infra).
+
+## What deploys what
+
+```mermaid
+flowchart LR
+    H["ck-hub<br/>merge to develop"] -->|image, then deploy| A["Develop Hub<br/>on Azure"]
+    M["Run by hand"] -->|chosen version| A
+    M -->|chosen version| P["Production Hub<br/>on Azure"]
+    W["ck-website<br/>merge to develop"] -->|deploy| S["Develop website"]
+    F["ck-forge<br/>merge to develop"] -->|publish installer| D["Develop downloads"]
 ```
 
 ## Deploy the Hub
@@ -56,6 +80,30 @@ sticks send while the Hub cannot take it and serves `/status`. Run `bootstrap.sh
 it cannot simply be turned off again. The `develop` settings put the domain on this proxy, so they need it on.
 Cosmos DB is backed up daily and the copies are kept for a week. With `monthly_budget` above 0, Azure mails a
 cost warning ([`budget.tf`](infra/azure/budget.tf)).
+
+### First use
+
+After the first deploy, make the first organizer account
+([docs/azure.md](docs/azure.md#first-organizer-account)), then register sticks from Keeper Forge.
+
+## Security
+
+- GitHub Actions signs in to Azure with OIDC: there is no client secret. Each environment has its own
+  identity, and the GitHub environment rules decide who can deploy.
+- Cosmos DB has key sign-in switched off; the Hub uses its managed identity.
+- The Terraform state is private and holds secrets, such as the mail access key.
+
+## Troubleshooting
+
+| Deploy stops with | See |
+|---|---|
+| `ExpressCustomDomainsNotSupported` | Custom domains need a regular Container Apps environment: [docs/azure.md](docs/azure.md#a-name-of-your-own-for-the-hub). |
+| `AuthorizationFailed` in a shared environment | The deploy identity needs a role on it: [docs/azure.md](docs/azure.md#running-in-an-environment-that-already-exists). |
+
+## Known limits
+
+- The production environment has not been deployed yet.
+- The ways to make the first account on Azure are not verified.
 
 ## Test
 
