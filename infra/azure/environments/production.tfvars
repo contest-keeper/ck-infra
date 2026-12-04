@@ -1,13 +1,19 @@
-# Production: always on. Names and domains are not set here: the names default in variables.tf and the
-# domains come from the GitHub environment variables HUB_DOMAIN and MAIL_DOMAIN (see deploy.yml).
+# Production: the Hub and the proxy in front of it are always on, both at the smallest size. Names and domains are
+# not set here: the names default in variables.tf and the domains come from the GitHub environment variables
+# HUB_DOMAIN and MAIL_DOMAIN (see deploy.yml).
 min_replicas = 1
-# Big enough for a 500-stick contest (ck-hub docs/capacity.md: about 0.3 core measured on a PC).
-hub_cpu    = 0.5
-hub_memory = "1Gi"
-# The proxy in front of the Hub is always on (about 6 USD a month): one that has to wake can take longer than
-# the 5 seconds a stick waits, and what the stick sent is then not queued.
+# Sized for a launch of 10 to 20 sticks. Raise to 0.5 vCPU and 1Gi before a big contest: the Hub used about 0.3 core
+# for 500 simulated sticks (ck-hub docs/capacity.md).
+hub_cpu    = 0.25
+hub_memory = "0.5Gi"
+# The proxy is always on: one that has to wake can take longer than the 5 seconds a stick waits, and what the stick
+# sent is then not queued.
 ingress_min_replicas = 1
+# The domain leads to the proxy from the first deploy, so what sticks send is queued while the Hub cannot take it.
+# The plan fails unless the GitHub environment variable OUTAGE_QUEUE is true.
+ingress_serves_domain = true
 # At most about 4.5 GB of logs a month, under the 5 GB Log Analytics takes in for free.
 log_daily_quota_gb = 0.15
-# Azure mails the owners when the month is forecast to pass this, in the billing currency of the subscription.
+# Azure mails the owners and contributors of the resource group when the month's cost is forecast to pass this, and
+# again when it does, in the billing currency of the subscription. It warns, it does not stop anything.
 monthly_budget = 15
