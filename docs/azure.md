@@ -67,29 +67,27 @@ admin rights on the GitHub organization.
 
 ## First organizer account
 
-The Hub has no default account. Make one with a command that asks for the password at a prompt (it is never
-an argument). The container signs in to Cosmos DB with the Hub's identity, so run it there:
-
-```sh
-az containerapp exec -g <rg-ckhub or rg-ckhub-dev> -n <container app name, shown in the deploy summary>   --command "/ck-hub create-user admin"
-```
-
-Not verified yet: the image has no shell (it is a minimal image), and `exec` has to start the program
-directly with a terminal for the password prompt. If it does not work, use the fallback below.
-
-**Fallback, from your own PC.** Account keys are off, so give your own Azure user the data role on the Cosmos DB
-account, sign in, and run `ck-hub` (built from the `ck-hub` repository) with the account's address
-(`terraform output -raw cosmos_endpoint`) and region. The Hub then signs in with your `az login`:
+The Hub has no default account. The account name is an email address, and the password (at least 12 characters) is
+asked for at a prompt, never taken as an argument. Account keys are off, so from your own PC give your Azure user the
+data role on the Cosmos DB account, make the accounts with `ck-hub` (built from the `ck-hub` repository; it signs in
+with your `az login`, so select the environment's subscription first), and remove the role again:
 
 ```sh
 az login
-az cosmosdb sql role assignment create -g <rg-ckhub or rg-ckhub-dev> -a <cosmos account>   --role-definition-id 00000000-0000-0000-0000-000000000002   --principal-id "$(az ad signed-in-user show --query id -o tsv)" --scope "/"
-ck-hub create-user admin --cosmos-endpoint "<cosmos endpoint>" --cosmos-region "<region>"
+az account set --subscription <subscription id>
+az cosmosdb sql role assignment create -g rg-ckhub -a <cosmos account> --role-definition-id 00000000-0000-0000-0000-000000000002   --principal-id "$(az ad signed-in-user show --query id -o tsv)" --scope "/"
+db=(--cosmos-endpoint "https://<cosmos account>.documents.azure.com:443/" --cosmos-region "<region>")
+ck-hub create-user you@example.org "${db[@]}"
+ck-hub make-staff you@example.org "${db[@]}"                                  # the Platform panel on the page
+ck-hub create-org <slug> --name "<Name>" --owner you@example.org "${db[@]}"    # optional
+az cosmosdb sql role assignment list -g rg-ckhub -a <cosmos account> -o table
+az cosmosdb sql role assignment delete -g rg-ckhub -a <cosmos account> --role-assignment-id <its id> --yes
 ```
 
-Not verified yet. Remove the role assignment afterwards.
+Not verified against Azure yet. Running `/ck-hub create-user` inside the container with `az containerapp exec` is not
+verified either: the password prompt needs a terminal.
 
-Then tell the Hub about your sticks from Keeper Forge (`ck-forge registry push --hub <address> --user admin`).
+Then tell the Hub about your sticks from Keeper Forge (`ck-forge registry push --hub <address> --user you@example.org`).
 
 ## A name of your own for the Hub
 
