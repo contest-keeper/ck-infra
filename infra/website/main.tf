@@ -69,10 +69,18 @@ resource "cloudflare_workers_script" "site" {
     export default {
       async fetch(request) {
         const url = new URL(request.url);
-        url.protocol = "https:";
+        // Over plain HTTP anyone on the path could swap the download links.
+        if (url.protocol === "http:") {
+          url.protocol = "https:";
+          return Response.redirect(url.toString(), 301);
+        }
         url.hostname = "${azurerm_storage_account.site.primary_web_host}";
         url.port = "";
-        return fetch(new Request(url, request));
+        const answer = await fetch(new Request(url, request));
+        const response = new Response(answer.body, answer);
+        // Browsers then never ask for this name over plain HTTP again.
+        response.headers.set("Strict-Transport-Security", "max-age=31536000");
+        return response;
       },
     };
   EOT
