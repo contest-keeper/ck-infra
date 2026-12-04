@@ -164,9 +164,15 @@ variable "mail_domain" {
 }
 
 variable "image_publisher_subject" {
-  description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
+  description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop or :environment:production (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
   type        = string
   default     = ""
+}
+
+variable "log_daily_quota_gb" {
+  description = "The most the Hub's log workspace takes in per day, in GB. -1 is no limit. Past it, logs (the Key Vault audit events too) are dropped until the next day."
+  type        = number
+  default     = -1
 }
 
 variable "monthly_budget" {
