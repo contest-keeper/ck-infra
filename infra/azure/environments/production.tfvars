@@ -17,3 +17,5 @@ log_daily_quota_gb = 0.15
 # Azure mails the owners and contributors of the resource group when the month's cost is forecast to pass this, and
 # again when it does, in the billing currency of the subscription. It warns, it does not stop anything.
 monthly_budget = 15
+# The legal pages the Hub links to.
+legal_url = "https://contestkeeper.com/legal"

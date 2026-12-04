@@ -186,3 +186,14 @@ variable "budget_start_date" {
   type        = string
   default     = ""
 }
+
+variable "legal_url" {
+  description = "Where the privacy notice and the terms are published; the Hub links to /privacy/ and /terms/ below it. Empty: no links."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.legal_url == "" || can(regex("^https://[a-z0-9.-]+(/[a-z0-9-]+)*$", var.legal_url))
+    error_message = "Use an https address without a trailing slash, such as https://contestkeeper.com/legal."
+  }
+}
