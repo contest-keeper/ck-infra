@@ -44,17 +44,17 @@ admin rights on the GitHub organization.
 
    It makes the resource groups, a locked-down storage account for the Terraform state, and one Entra application
    per environment that GitHub Actions signs in as through OIDC. There is **no client secret** to store or
-   rotate: each application only trusts tokens GitHub issues for that environment of `ck-hub` or `ck-infra`,
-   and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
+   rotate: each application only trusts tokens GitHub issues for that environment of `ck-hub`, `ck-infra`,
+   `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
 2. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
    identifiers, not secrets.
 
-3. **Make the environments** `develop` and `production` in both `ck-hub` and `ck-infra` (Settings,
-   Environments). On `production`, add yourself as a required reviewer and allow deployments from `main` only in
-   `ck-infra` and from `develop` only in `ck-hub` (its releases are tagged and built from `develop`). On
-   `develop`, allow the `develop` branch only. These rules are what decide who can deploy: Azure trusts the
+3. **Make the environments** `develop` and `production` in `ck-hub`, `ck-infra`, `ck-forge` and `ck-website`
+   (Settings, Environments). On `production`, add yourself as a required reviewer and allow deployments from `main`
+   only in `ck-infra` and `ck-website`, and from `develop` only in `ck-hub` and `ck-forge` (their releases are tagged
+   and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what decide who can deploy: Azure trusts the
    environment name.
 
 4. **Make the Hub image public.** On GitHub: the organization's Packages, `ck-hub`, Package settings, change
