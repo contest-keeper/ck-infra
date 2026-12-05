@@ -121,6 +121,7 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
+          terraform_wrapper: false
       - name: Set Terraform plugin cache directory
         run: |
           mkdir -p "$RUNNER_TEMP/tf-plugin-cache"
@@ -164,20 +165,21 @@ jobs:
       - name: Show the address
         if: inputs.apply
         run: |
+          terraform output -json > "$RUNNER_TEMP/tf-outputs.json"
           {
             echo "### Keeper Hub (${ENVIRONMENT}) ${{ inputs.image_tag }}"
             echo
-            echo "Address: $(terraform output -raw hub_url)"
-            echo "Container app: $(terraform output -raw container_app)"
-            echo "Key Vault: $(terraform output -raw key_vault)"
-            proxy="$(terraform output -raw ingress_url 2>/dev/null || true)"
+            echo "Address: $(jq -r '.hub_url.value' "$RUNNER_TEMP/tf-outputs.json")"
+            echo "Container app: $(jq -r '.container_app.value' "$RUNNER_TEMP/tf-outputs.json")"
+            echo "Key Vault: $(jq -r '.key_vault.value' "$RUNNER_TEMP/tf-outputs.json")"
+            proxy="$(jq -r '.ingress_url.value // empty' "$RUNNER_TEMP/tf-outputs.json")"
             if [[ "$proxy" == https://* ]]; then echo "Status page: ${proxy}/status"; fi
           } >> "$GITHUB_STEP_SUMMARY"
       # The develop copy sleeps when idle, so give it time to wake up.
       - name: Check the Hub answers and can sign
         if: inputs.apply
         run: |
-          url="$(terraform output -raw hub_url)"
+          url="$(jq -r '.hub_url.value' "$RUNNER_TEMP/tf-outputs.json")"
           for attempt in $(seq 1 12); do
             code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$url/" || true)"
             echo "attempt ${attempt}: HTTP ${code}"
@@ -188,7 +190,7 @@ jobs:
           # The proxy in front of the Hub: its own page, and the Hub through it.
           # Production runs the Terraform of main, which may not have the output yet; it is empty when the
           # queue is off.
-          proxy="$(terraform output -raw ingress_url 2>/dev/null || true)"
+          proxy="$(jq -r '.ingress_url.value // empty' "$RUNNER_TEMP/tf-outputs.json")"
           if [[ "$proxy" == https://* ]]; then
             for path in /status /; do
               # curl's own failure counts too: an answer can say 200 and never finish.
