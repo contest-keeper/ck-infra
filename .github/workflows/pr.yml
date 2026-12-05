@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: contest-keeper/.github/.github/workflows/common-ci.yml@8fbe95f9a4f5d61ac65d8eb046f142b371db790e # main
+    uses: contest-keeper/.github/.github/workflows/common-ci.yml@91a3c18f38f2253a76bd9d892b30edefa5cbb4df # main
   terraform:
     permissions:
       contents: read
@@ -23,6 +23,10 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
+          terraform_wrapper: false
+      # Fail fast on formatting before restoring or saving the provider plugin cache.
+      - run: terraform fmt -check -recursive
+        working-directory: infra
       - name: Set Terraform plugin cache directory
         run: |
           mkdir -p "$RUNNER_TEMP/tf-plugin-cache"
@@ -32,8 +36,6 @@ jobs:
           path: ${{ runner.temp }}/tf-plugin-cache
           key: tf-plugins-pr-linux-${{ hashFiles('infra/*/.terraform.lock.hcl') }}
           restore-keys: tf-plugins-pr-linux-
-      - run: terraform fmt -check -recursive
-        working-directory: infra
       - run: terraform init -backend=false -input=false
         working-directory: infra/azure
       - run: terraform validate
