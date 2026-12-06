@@ -47,6 +47,22 @@ jobs:
       - name: Test the variable checks (providers are mocked, nothing leaves the runner)
         run: terraform test
         working-directory: infra/azure
+      # Only the terraform ruleset (unused variables, deprecated syntax, missing versions); it needs no download.
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - run: tflint --init && tflint --recursive --minimum-failure-severity=error
+        working-directory: infra
+        env:
+          TFLINT_CONFIG_FILE: ${{ github.workspace }}/.tflint.hcl
+      # Reports what the scanner finds in the log without failing: the known gaps (storage network rules, customer
+      # keys) are accepted for now. Raise exit-code to 1 once they are decided.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra
+          severity: HIGH,CRITICAL
+          exit-code: "0"
       - run: terraform init -backend=false -input=false
         working-directory: infra/website
       - run: terraform validate
