@@ -21,7 +21,7 @@ untrusted_in_run() {
         end = index(rest, "}}")
         if (end == 0) { expr = rest; s = "" }
         else { expr = substr(rest, 1, end - 1); s = substr(rest, end + 2) }
-        if (expr ~ /(inputs\.|github\.event\.|github\.head_ref)/) return 1
+        if (expr ~ /(inputs\.|inputs\[|github\.event\.|github\.event\[|github\.head_ref|github\[.(event|head_ref).\])/) return 1
       }
       return 0
     }
@@ -39,23 +39,58 @@ untrusted_in_run() {
 unprotected_checkouts() {
   awk '
     function flush() { if (open && !ok) print FILENAME ":" line ": checkout without persist-credentials: false"; open = 0 }
-    /^[[:space:]]*- / { flush() }
-    /uses: actions\/checkout@/ { open = 1; ok = 0; line = NR }
-    open && /persist-credentials: false/ { ok = 1 }
+    {
+      s = $0
+      sub(/(^|[[:space:]])#.*/, "", s)
+    }
+    s ~ /^[[:space:]]*- / { flush() }
+    s ~ /uses: actions\/checkout@/ { open = 1; ok = 0; line = NR }
+    open && s ~ /persist-credentials:[[:space:]]*false/ { ok = 1 }
     END { flush() }' "$1"
 }
 
 # Rule 3 on one file: logical lines (a trailing backslash joins the next line), comments left out.
 terraform_without_lock_timeout() {
   awk '
-    function check_line(s,    n, cmds, i) {
-      if (s == "" || s ~ /^[[:space:]]*#/) return
-      n = split(s, cmds, /(&&|\|\||[;|&])/)
-      for (i = 1; i <= n; i++) {
-        if (cmds[i] ~ /terraform[[:space:]]+(plan|apply)/ && cmds[i] !~ /-lock-timeout=/) {
-          print cmds[i]
-        }
+    function check_cmd(c) {
+      if (c ~ /terraform[[:space:]]+(plan|apply)/ && c !~ /-lock-timeout=/) {
+        print c
       }
+    }
+    function check_line(s,    n, i, ch, prev, nx, sq, dq, esc, cmd, bs, sq_ch) {
+      if (s == "" || s ~ /^[[:space:]]*#/) return
+      bs = sprintf("%c", 92)
+      sq_ch = sprintf("%c", 39)
+      sq = 0; dq = 0; esc = 0; cmd = ""; prev = " "
+      n = length(s)
+      for (i = 1; i <= n; i++) {
+        ch = substr(s, i, 1)
+        if (esc) { cmd = cmd ch; esc = 0; prev = ch; continue }
+        if (sq) {
+          if (ch == sq_ch) sq = 0
+          cmd = cmd ch; prev = ch; continue
+        }
+        if (dq) {
+          if (ch == bs) { esc = 1; cmd = cmd ch; prev = ch; continue }
+          if (ch == "\"") dq = 0
+          cmd = cmd ch; prev = ch; continue
+        }
+        if (ch == bs) { esc = 1; cmd = cmd ch; prev = ch; continue }
+        if (ch == sq_ch) { sq = 1; cmd = cmd ch; prev = ch; continue }
+        if (ch == "\"") { dq = 1; cmd = cmd ch; prev = ch; continue }
+        if (ch == "#" && prev ~ /[[:space:];|&]/) break
+        if (ch == ";" || ch == "|" || ch == "&") {
+          check_cmd(cmd)
+          cmd = ""
+          nx = (i < n) ? substr(s, i + 1, 1) : ""
+          if ((ch == "&" || ch == "|") && nx == ch) i++
+          prev = " "
+          continue
+        }
+        cmd = cmd ch
+        prev = ch
+      }
+      check_cmd(cmd)
     }
     BEGIN { bs = sprintf("%c", 92) }
     substr($0, length($0), 1) == bs { line = line " " substr($0, 1, length($0) - 1); next }
@@ -129,16 +164,24 @@ printf 'jobs:\n  a:\n    steps:\n      - run: |\n          echo ${{ inputs.v }}\
 expect fail "direct expression in run" "$tmp/w/direct.yml"
 printf "jobs:\n  a:\n    steps:\n      - run: |\n          echo \${{ format('{0}', inputs.v) }}\n" > "$tmp/w/brace.yml"
 expect fail "expression with braces in run" "$tmp/w/brace.yml"
+printf "jobs:\n  a:\n    steps:\n      - run: echo \${{ inputs['version'] }}\n" > "$tmp/w/bracket.yml"
+expect fail "bracket-form inputs expression in run" "$tmp/w/bracket.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: |\n          cat "${{ github.workspace }}/inputs.json"\n' > "$tmp/w/safe-filename.yml"
 expect ok "safe expression before inputs filename" "$tmp/w/safe-filename.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: echo ${{ github.event.pull_request.title }}\n' > "$tmp/w/oneline.yml"
 expect fail "one-line run" "$tmp/w/oneline.yml"
 printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@abc\n      - uses: actions/checkout@abc\n        with:\n          persist-credentials: false\n' > "$tmp/w/two.yml"
 expect fail "first of two checkouts unprotected" "$tmp/w/two.yml"
+printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@abc\n        with:\n          # persist-credentials: false\n' > "$tmp/w/commented-checkout.yml"
+expect fail "commented persist-credentials" "$tmp/w/commented-checkout.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: terraform apply -input=false \\\n          tfplan\n' > "$tmp/w/lock.yml"
 expect fail "terraform without lock timeout" "$tmp/w/lock.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: |\n          terraform plan -out=tfplan \\\n            && terraform apply -lock-timeout=10m tfplan\n' > "$tmp/w/chained-lock.yml"
 expect fail "terraform plan without lock timeout chained with apply" "$tmp/w/chained-lock.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: terraform plan -out="preview;plan" -lock-timeout=10m\n' > "$tmp/w/quoted-sep.yml"
+expect ok "quoted separator in terraform args" "$tmp/w/quoted-sep.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: terraform plan -out=tfplan # -lock-timeout=10m\n' > "$tmp/w/commented-lock.yml"
+expect fail "lock timeout only in inline shell comment" "$tmp/w/commented-lock.yml"
 
 [ "$failed" = 0 ] && echo "check-workflows: ok"
 exit "$failed"
