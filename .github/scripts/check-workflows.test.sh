@@ -39,12 +39,13 @@ untrusted_in_run() {
 unprotected_checkouts() {
   awk '
     function flush() { if (open && !ok) print FILENAME ":" line ": checkout without persist-credentials: false"; open = 0 }
+    BEGIN { sq_ch = sprintf("%c", 39) }
     {
       s = $0
       sub(/(^|[[:space:]])#.*/, "", s)
     }
     s ~ /^[[:space:]]*- / { flush() }
-    s ~ /uses: actions\/checkout@/ { open = 1; ok = 0; line = NR }
+    s ~ ("uses:[[:space:]]*[" sq_ch "\"]?actions/checkout@") { open = 1; ok = 0; line = NR }
     open && s ~ /persist-credentials:[[:space:]]*false/ { ok = 1 }
     END { flush() }' "$1"
 }
@@ -53,19 +54,25 @@ unprotected_checkouts() {
 terraform_without_lock_timeout() {
   awk '
     function check_cmd(c) {
-      if (c ~ /terraform[[:space:]]+(plan|apply)/ && c !~ /-lock-timeout=/) {
+      if (c ~ /terraform[[:space:]]+(plan|apply)/ && c !~ /(^|[[:space:]])-lock-timeout(=|[[:space:]]|$)/) {
         print c
       }
     }
-    function check_line(s,    n, i, ch, prev, nx, sq, dq, esc, cmd, bs, sq_ch) {
-      if (s == "" || s ~ /^[[:space:]]*#/) return
+    BEGIN {
       bs = sprintf("%c", 92)
       sq_ch = sprintf("%c", 39)
-      sq = 0; dq = 0; esc = 0; cmd = ""; prev = " "
-      n = length(s)
+      sq = 0; dq = 0; ansi_sq = 0; cmd = ""
+    }
+    {
+      esc = 0; prev = " "; n = length($0)
       for (i = 1; i <= n; i++) {
-        ch = substr(s, i, 1)
+        ch = substr($0, i, 1)
         if (esc) { cmd = cmd ch; esc = 0; prev = ch; continue }
+        if (ansi_sq) {
+          if (ch == bs) { esc = 1; cmd = cmd ch; prev = ch; continue }
+          if (ch == sq_ch) ansi_sq = 0
+          cmd = cmd ch; prev = ch; continue
+        }
         if (sq) {
           if (ch == sq_ch) sq = 0
           cmd = cmd ch; prev = ch; continue
@@ -76,13 +83,16 @@ terraform_without_lock_timeout() {
           cmd = cmd ch; prev = ch; continue
         }
         if (ch == bs) { esc = 1; cmd = cmd ch; prev = ch; continue }
+        if (ch == "$" && i < n && substr($0, i + 1, 1) == sq_ch) {
+          ansi_sq = 1; cmd = cmd "$" sq_ch; i++; prev = sq_ch; continue
+        }
         if (ch == sq_ch) { sq = 1; cmd = cmd ch; prev = ch; continue }
         if (ch == "\"") { dq = 1; cmd = cmd ch; prev = ch; continue }
         if (ch == "#" && prev ~ /[[:space:];|&]/) break
         if (ch == ";" || ch == "|" || ch == "&") {
           check_cmd(cmd)
           cmd = ""
-          nx = (i < n) ? substr(s, i + 1, 1) : ""
+          nx = (i < n) ? substr($0, i + 1, 1) : ""
           if ((ch == "&" || ch == "|") && nx == ch) i++
           prev = " "
           continue
@@ -90,12 +100,16 @@ terraform_without_lock_timeout() {
         cmd = cmd ch
         prev = ch
       }
+      if (esc) {
+        cmd = substr(cmd, 1, length(cmd) - 1) " "
+        next
+      }
       check_cmd(cmd)
+      cmd = ""; sq = 0; dq = 0; ansi_sq = 0
     }
-    BEGIN { bs = sprintf("%c", 92) }
-    substr($0, length($0), 1) == bs { line = line " " substr($0, 1, length($0) - 1); next }
-    { check_line(line " " $0); line = "" }
-    END { check_line(line) }' "$1"
+    END {
+      if (cmd != "") check_cmd(cmd)
+    }' "$1"
 }
 
 check_file() {
@@ -174,14 +188,29 @@ printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@abc\n      - use
 expect fail "first of two checkouts unprotected" "$tmp/w/two.yml"
 printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@abc\n        with:\n          # persist-credentials: false\n' > "$tmp/w/commented-checkout.yml"
 expect fail "commented persist-credentials" "$tmp/w/commented-checkout.yml"
+printf "jobs:\n  a:\n    steps:\n      - uses: 'actions/checkout@v4'\n" > "$tmp/w/quoted-checkout-bad.yml"
+expect fail "quoted checkout without persist-credentials" "$tmp/w/quoted-checkout-bad.yml"
+printf "jobs:\n  a:\n    steps:\n      - uses: 'actions/checkout@v4'\n        with:\n          persist-credentials: false\n" > "$tmp/w/quoted-checkout-good.yml"
+expect ok "quoted checkout with persist-credentials" "$tmp/w/quoted-checkout-good.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: terraform apply -input=false \\\n          tfplan\n' > "$tmp/w/lock.yml"
 expect fail "terraform without lock timeout" "$tmp/w/lock.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: |\n          terraform plan -out=tfplan \\\n            && terraform apply -lock-timeout=10m tfplan\n' > "$tmp/w/chained-lock.yml"
 expect fail "terraform plan without lock timeout chained with apply" "$tmp/w/chained-lock.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: terraform plan -out="preview;plan" -lock-timeout=10m\n' > "$tmp/w/quoted-sep.yml"
 expect ok "quoted separator in terraform args" "$tmp/w/quoted-sep.yml"
+cat > "$tmp/w/ansi-c-quote.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - run: printf '%s\n' $'it\'s # planning'; terraform plan -out=tfplan
+YML
+expect fail "ansi-c escaped quote before unlocked terraform" "$tmp/w/ansi-c-quote.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: terraform plan -out="preview-lock-timeout=10m"\n' > "$tmp/w/arg-substring-lock.yml"
+expect fail "lock timeout substring inside -out value" "$tmp/w/arg-substring-lock.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: terraform plan -out=tfplan # -lock-timeout=10m\n' > "$tmp/w/commented-lock.yml"
 expect fail "lock timeout only in inline shell comment" "$tmp/w/commented-lock.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: |\n          echo Planning # example command \\\n          terraform plan -out=tfplan\n' > "$tmp/w/comment-backslash.yml"
+expect fail "comment trailing backslash does not swallow next command" "$tmp/w/comment-backslash.yml"
 
 [ "$failed" = 0 ] && echo "check-workflows: ok"
 exit "$failed"
