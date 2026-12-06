@@ -45,12 +45,6 @@ resource "azurerm_role_assignment" "deployer_secrets" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
-# New role assignments take a moment to apply.
-resource "time_sleep" "rbac" {
-  create_duration = "60s"
-  depends_on      = [azurerm_role_assignment.deployer_secrets]
-}
-
 # ---------------------------------------------------------------- downloads
 
 # Installers live in a private container. The Hub sends visitors to a link that works for a few
@@ -100,19 +94,14 @@ resource "azurerm_storage_container" "recordings" {
 # ---------------------------------------------------------------- the Hub's identity
 
 # The Hub signs in to Azure as this identity: no key or password in the app. It is made before the app
-# because the app's secret refers to it. The roles are the least it needs.
+# because the app's secret refers to it. The roles are the least it needs. It has no role on the Key Vault:
+# the vault holds the Forge update signing key (ck-forge writes it with the deploy identity), and nothing the
+# Hub does reads it.
 resource "azurerm_user_assigned_identity" "hub" {
   name                = "id-${local.base}"
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   tags                = var.tags
-}
-
-# Reads the database address from the Key Vault (secrets only, no keys or certificates).
-resource "azurerm_role_assignment" "hub_secrets" {
-  scope                = azurerm_key_vault.this.id
-  role_definition_name = "Key Vault Secrets User"
-  principal_id         = azurerm_user_assigned_identity.hub.principal_id
 }
 
 # Asks storage for a user delegation key, which signs the short-lived download and upload links
@@ -140,7 +129,6 @@ resource "azurerm_role_assignment" "hub_recordings" {
 resource "time_sleep" "hub_roles" {
   create_duration = "60s"
   depends_on = [
-    azurerm_role_assignment.hub_secrets,
     azurerm_role_assignment.hub_delegator,
     azurerm_role_assignment.hub_downloads,
     azurerm_role_assignment.hub_recordings,

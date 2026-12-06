@@ -13,7 +13,7 @@ What each one contains:
 |---|---|
 | Container App + environment | Runs the Hub image. Azure gives it an `https://....azurecontainerapps.io` address with its own certificate. One copy at most: the Hub counts login lockouts in memory. |
 | Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
-| Key Vault | The vault for the Hub's secrets. The Container App reaches it and the storage account through its own managed identity (`id-...`), which has only: Key Vault Secrets User on the vault, Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
+| Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity). The Hub has no role on it. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
 | Log Analytics workspace | The Hub's logs (30 days). |
 
 Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier),
