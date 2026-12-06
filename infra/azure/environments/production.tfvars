@@ -19,3 +19,5 @@ log_daily_quota_gb = 0.15
 monthly_budget = 15
 # The legal pages the Hub links to.
 legal_url = "https://contestkeeper.com/legal"
+# Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
+mail_dmarc_policy = "quarantine"

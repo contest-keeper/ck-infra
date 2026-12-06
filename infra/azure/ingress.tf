@@ -2,15 +2,6 @@
 # queues what sticks send while the Hub cannot take it, and serves /status, which stays up when the Hub does
 # not. The custom domain moves to it when ingress_serves_domain is true.
 
-# The Hub believes the client address the proxy sends only together with this secret. Like the database
-# password it is kept in the Terraform state (private, Azure AD only).
-resource "random_password" "ingress" {
-  count = var.outage_queue ? 1 : 0
-
-  length  = 48
-  special = false
-}
-
 resource "azurerm_user_assigned_identity" "ingress" {
   count = var.outage_queue ? 1 : 0
 
@@ -50,6 +41,10 @@ resource "time_sleep" "ingress_roles" {
   count = var.outage_queue ? 1 : 0
 
   create_duration = "60s"
+  # Waits again when a role is made anew, so the proxy never starts before it may read its secret.
+  triggers = {
+    secret_role = azurerm_role_assignment.ingress_secret[0].id
+  }
   depends_on = [
     azurerm_role_assignment.ingress_queue,
     azurerm_role_assignment.ingress_status,
@@ -70,9 +65,11 @@ resource "azurerm_container_app" "ingress" {
     identity_ids = [azurerm_user_assigned_identity.ingress[0].id]
   }
 
+  # The Hub believes the client address the proxy sends only together with this secret (secrets.tf).
   secret {
-    name  = "ingress-secret"
-    value = random_password.ingress[0].result
+    name                = "ingress-secret"
+    key_vault_secret_id = azurerm_key_vault_secret.ingress[0].versionless_id
+    identity            = azurerm_user_assigned_identity.ingress[0].id
   }
 
   dynamic "secret" {
