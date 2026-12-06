@@ -55,8 +55,14 @@ admin rights on the GitHub organization.
    `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
+   It also makes a second, upload-only application per environment (`ck-publish-<env>`, for `ck-forge`: Storage Blob
+   Data Contributor and Reader on the group, no Contributor) that the publish workflow uses when
+   `AZURE_PUBLISH_CLIENT_ID_<ENV>` is set, and puts a `CanNotDelete` lock on the state group. To change that group
+   yourself, remove the lock first (`az lock delete --name keep-state --resource-group rg-ckhub-tfstate`); a run with
+   `REMOVE_OLD_STATE_ROLE=1` takes it off and puts it back by itself.
+
 3. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
-   identifiers, not secrets.
+   identifiers, not secrets. That includes `AZURE_PUBLISH_CLIENT_ID_<ENV>`; without it the publish workflow keeps using the deploy identity.
 
 4. **Make the Hub image public.** On GitHub: the organization's Packages, `ck-hub`, Package settings, change
    visibility to public, so Azure can pull it without a stored token. (It is open source; nothing secret is in the
