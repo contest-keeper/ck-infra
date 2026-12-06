@@ -47,7 +47,8 @@ read -r -p "Set up Keeper Hub (${environments[0]}) in this subscription? [y/N] "
 # Resource providers are registered here, once, because the identities GitHub signs in as have no
 # rights outside their resource group (the Terraform provider is told not to register them).
 for namespace in Microsoft.App Microsoft.KeyVault Microsoft.OperationalInsights \
-  Microsoft.ManagedIdentity Microsoft.Storage Microsoft.Authorization Microsoft.Network Microsoft.Communication   Microsoft.Insights Microsoft.ServiceBus Microsoft.DocumentDB; do
+  Microsoft.ManagedIdentity Microsoft.Storage Microsoft.Authorization Microsoft.Network Microsoft.Communication \
+  Microsoft.Insights Microsoft.ServiceBus Microsoft.DocumentDB Microsoft.Consumption; do
   az provider register --namespace "$namespace" --wait
 done
 
@@ -59,7 +60,8 @@ done
 # The state account name must be globally unique: keep the one made earlier, if there is one.
 storage_account=$(az storage account list --resource-group "$state_group" --query "[0].name" -o tsv)
 if [[ -z "$storage_account" ]]; then
-  storage_account="ckhubtf$(head -c 100 /dev/urandom | tr -dc 'a-z0-9' | head -c 10)"
+  # 2000 random bytes leave far more than the 10 wanted after tr keeps only a-z0-9 (100 bytes left short names).
+  storage_account="ckhubtf$(head -c 2000 /dev/urandom | tr -dc 'a-z0-9' | head -c 10)"
   az storage account create --name "$storage_account" --resource-group "$state_group" \
     --location "$location" --sku Standard_LRS --kind StorageV2 \
     --min-tls-version TLS1_2 --allow-blob-public-access false --allow-shared-key-access false \
@@ -69,6 +71,14 @@ if [[ -z "$storage_account" ]]; then
 fi
 storage_id=$(az storage account show --name "$storage_account" --resource-group "$state_group" --query id -o tsv)
 state_group_id=$(az group show --name "$state_group" --query id -o tsv)
+
+# The state holds every secret of the environment, and a Contributor (the deploy identity) could otherwise delete it
+# with its group. A Contributor cannot remove a lock (that needs Owner or User Access Administrator). To change the
+# group yourself, run `az lock delete --name keep-state --resource-group rg-ckhub-tfstate` first.
+if [[ -z "$(az lock list --resource-group "$state_group" --query "[?name=='keep-state'].name" -o tsv)" ]]; then
+  az lock create --name keep-state --lock-type CanNotDelete --resource-group "$state_group" \
+    --notes "Terraform state of Keeper Hub (bootstrap.sh)" --output none
+fi
 
 # Your own account needs the blob role to make the container (the shared key is off).
 me=$(az ad signed-in-user show --query id -o tsv)
