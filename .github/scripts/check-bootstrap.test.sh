@@ -20,8 +20,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   name=$(bash -c "echo $recipe")
   [ "${#name}" = 10 ] || { fail "the recipe in bootstrap.sh gave '${name}' (${#name} characters)"; break; }
 done
+# An early exit puts the lock back (the clean-up may have taken it off).
+grep -q '^trap lock_state EXIT' "$f" || fail "no exit trap restores the state lock"
 # The lock is made after the clean-up of the old state role, and the clean-up takes it off first.
-lock_line=$(grep -n 'az lock create --name keep-state' "$f" | head -1 | cut -d: -f1)
+lock_line=$(grep -n '^lock_state$' "$f" | head -1 | cut -d: -f1)
 clean_line=$(grep -n 'az role assignment delete --ids "$old"' "$f" | tail -1 | cut -d: -f1)
 [ "$lock_line" -gt "$clean_line" ] || fail "the lock is made before the old state role clean-up"
 grep -q 'az lock delete --name keep-state' "$f" || fail "the clean-up does not take the lock off first"

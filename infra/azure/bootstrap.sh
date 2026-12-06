@@ -72,8 +72,15 @@ fi
 storage_id=$(az storage account show --name "$storage_account" --resource-group "$state_group" --query id -o tsv)
 state_group_id=$(az group show --name "$state_group" --query id -o tsv)
 
-# A lock on the state group also blocks deleting the old account-wide role below, so a deliberate clean-up
-# (REMOVE_OLD_STATE_ROLE=1) takes the lock off first; it is put back at the end of every run.
+# The state group's lock (made at the end, and again by the trap if the run stops early). A lock on the group also
+# blocks deleting the old account-wide role below, so a deliberate clean-up (REMOVE_OLD_STATE_ROLE=1) takes it off first.
+lock_state() {
+  if [[ -z "$(az lock list --resource-group "$state_group" --query "[?name=='keep-state'].name" -o tsv)" ]]; then
+    az lock create --name keep-state --lock-type CanNotDelete --resource-group "$state_group" \
+      --notes "Terraform state of Keeper Hub (bootstrap.sh)" --output none
+  fi
+}
+trap lock_state EXIT
 if [[ "${REMOVE_OLD_STATE_ROLE:-0}" == 1 ]] && [[ -n "$(az lock list --resource-group "$state_group" --query "[?name=='keep-state'].name" -o tsv)" ]]; then
   az lock delete --name keep-state --resource-group "$state_group"
 fi
@@ -181,10 +188,7 @@ done
 # The state holds every secret of the environment, and a Contributor (the deploy identity) could otherwise delete it
 # with its group. A Contributor cannot remove a lock (that needs Owner or User Access Administrator). To change the
 # group yourself, run `az lock delete --name keep-state --resource-group rg-ckhub-tfstate` first.
-if [[ -z "$(az lock list --resource-group "$state_group" --query "[?name=='keep-state'].name" -o tsv)" ]]; then
-  az lock create --name keep-state --lock-type CanNotDelete --resource-group "$state_group" \
-    --notes "Terraform state of Keeper Hub (bootstrap.sh)" --output none
-fi
+lock_state
 
 cat <<EOF
 
