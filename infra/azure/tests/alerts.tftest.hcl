@@ -77,6 +77,17 @@ run "a_list_of_addresses_is_refused" {
   expect_failures = [var.alert_email]
 }
 
+run "uppercase_alert_address_is_accepted" {
+  command = plan
+  variables {
+    alert_email = "Ops@Example.ORG"
+  }
+  assert {
+    condition     = length(azurerm_monitor_action_group.alerts) == 1
+    error_message = "Mixed-case alert email addresses must be accepted."
+  }
+}
+
 run "a_zero_egress_limit_is_refused" {
   command = plan
   variables {

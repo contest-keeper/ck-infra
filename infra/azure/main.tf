@@ -91,6 +91,54 @@ resource "azurerm_storage_container" "recordings" {
   container_access_type = "private"
 }
 
+# If the Hub cannot delete a recording (a bug, an outage past its retention), storage still does. Contestants'
+# screen recordings must not outlive the longest retention. Only when recordings_max_age_days or
+# downloads_max_age_days is set (Azure allows one management policy per storage account).
+resource "azurerm_storage_management_policy" "recordings" {
+  count              = (var.recordings_max_age_days > 0 || var.downloads_max_age_days > 0) ? 1 : 0
+  storage_account_id = azurerm_storage_account.downloads.id
+
+  dynamic "rule" {
+    for_each = var.recordings_max_age_days > 0 ? [1] : []
+
+    content {
+      name    = "recordings-max-age"
+      enabled = true
+
+      filters {
+        prefix_match = ["${azurerm_storage_container.recordings.name}/"]
+        blob_types   = ["blockBlob"]
+      }
+
+      actions {
+        base_blob {
+          delete_after_days_since_modification_greater_than = var.recordings_max_age_days
+        }
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = var.downloads_max_age_days > 0 ? [1] : []
+
+    content {
+      name    = "downloads-max-age"
+      enabled = true
+
+      filters {
+        prefix_match = ["${azurerm_storage_container.downloads.name}/"]
+        blob_types   = ["blockBlob"]
+      }
+
+      actions {
+        base_blob {
+          delete_after_days_since_modification_greater_than = var.downloads_max_age_days
+        }
+      }
+    }
+  }
+}
+
 # ---------------------------------------------------------------- the Hub's identity
 
 # The Hub signs in to Azure as this identity: no key or password in the app. It is made before the app
@@ -274,9 +322,10 @@ resource "azurerm_container_app" "hub" {
     }
   }
 
-  # The sender must be verified and linked before the Hub starts sending from it.
+  # Waits for the roles only. Mail is not in this list on purpose: a mail domain that fails its verification
+  # (DNS lag, an Azure error) would otherwise stop every deploy of the Hub, a rollback included. The Hub logs and
+  # drops a mail it cannot send until the sender is linked; the run still fails at the mail step.
   depends_on = [
-    azurerm_communication_service_email_domain_association.mail,
     time_sleep.hub_roles,
   ]
 

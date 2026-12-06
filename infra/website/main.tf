@@ -80,6 +80,12 @@ resource "cloudflare_workers_script" "site" {
         const response = new Response(answer.body, answer);
         // Browsers then never ask for this name over plain HTTP again.
         response.headers.set("Strict-Transport-Security", "max-age=31536000");
+        // The storage endpoint cannot set headers, so this is the only place that can. No CSP here: the page's
+        // own scripts and styles belong to ck-website, and a policy made without them would break the site.
+        response.headers.set("X-Content-Type-Options", "nosniff");
+        response.headers.set("X-Frame-Options", "DENY");
+        response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+        response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
         return response;
       },
     };
