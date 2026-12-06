@@ -33,6 +33,9 @@ owner="${3:-contest-keeper}"
 # Reusable workflows read the variables and sign in as the repository that calls them. All of them get the one deploy
 # identity of the environment, so the environment's rules in each repository are what guard it.
 deploy_repos=("ck-hub" "ck-infra" "ck-forge" "ck-website")
+# The workflow that only uploads files (publish-download.yml, called by ck-forge) gets an identity of its own with no
+# Contributor role, so a compromised publish job cannot read secrets or change resources.
+publish_repos=("ck-forge")
 state_group="rg-ckhub-tfstate"
 # The subscription is the environment, so the group has the same name in each (must match variables.tf).
 env_group="rg-ckhub"
@@ -115,7 +118,7 @@ rbac_condition="((${write_ok})) AND ((${delete_ok}))"
 
 # One identity per environment.
 owner_id=$(gh api "orgs/${owner}" --jq .id)
-declare -A client_ids
+declare -A client_ids publish_client_ids
 for environment in "${environments[@]}"; do
   app_name="ck-hub-deploy-${environment}"
   client_id=$(az ad app list --display-name "$app_name" --query "[0].appId" -o tsv)
@@ -183,6 +186,38 @@ for environment in "${environments[@]}"; do
     done
   fi
   client_ids[$environment]="$client_id"
+
+  # The upload-only identity: write blobs in this environment's group and list its storage accounts (Reader), nothing
+  # else. Same subjects as above, for ${publish_repos[*]} only.
+  publish_app="ck-publish-${environment}"
+  publish_id=$(az ad app list --display-name "$publish_app" --query "[0].appId" -o tsv)
+  if [[ -z "$publish_id" ]]; then
+    publish_id=$(az ad app create --display-name "$publish_app" --query appId -o tsv)
+  fi
+  if [[ -z "$(az ad sp list --filter "appId eq '$publish_id'" --query "[0].id" -o tsv)" ]]; then
+    az ad sp create --id "$publish_id" --output none
+  fi
+  publish_principal=$(az ad sp show --id "$publish_id" --query id -o tsv)
+  for repo in "${publish_repos[@]}"; do
+    repo_id=$(gh api "repos/${owner}/${repo}" --jq .id)
+    subjects=("repo:${owner}/${repo}:environment:${environment}" "repo:${owner}@${owner_id}/${repo}@${repo_id}:environment:${environment}")
+    for index in 0 1; do
+      subject="${subjects[$index]}"
+      if [[ -z "$(az ad app federated-credential list --id "$publish_id" --query "[?subject=='$subject'].name" -o tsv)" ]]; then
+        az ad app federated-credential create --id "$publish_id" --parameters "{
+          \"name\": \"github-publish-${repo}-${environment}-${index}\",
+          \"issuer\": \"https://token.actions.githubusercontent.com\",
+          \"subject\": \"${subject}\",
+          \"audiences\": [\"api://AzureADTokenExchange\"]
+        }" --output none
+      fi
+    done
+  done
+  for role in "Storage Blob Data Contributor" "Reader"; do
+    az role assignment create --assignee-object-id "$publish_principal" --assignee-principal-type ServicePrincipal \
+      --role "$role" --scope "$group_id" --output none
+  done
+  publish_client_ids[$environment]="$publish_id"
 done
 
 # The state holds every secret of the environment, and a Contributor (the deploy identity) could otherwise delete it
@@ -199,6 +234,7 @@ differ per environment, so they are variables of the ${environments[0]} environm
 
   gh variable set AZURE_TENANT_ID                       --org ${owner} --visibility all --body "${tenant_id}"
   gh variable set AZURE_CLIENT_ID_${environments[0]^^}  --org ${owner} --visibility all --body "${client_ids[${environments[0]}]}"
+  gh variable set AZURE_PUBLISH_CLIENT_ID_${environments[0]^^} --org ${owner} --visibility all --body "${publish_client_ids[${environments[0]}]}"
 EOF
 for repo in "${deploy_repos[@]}"; do
   cat <<EOF
