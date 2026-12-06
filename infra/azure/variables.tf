@@ -40,6 +40,11 @@ variable "hub_memory" {
   description = "Memory of the Hub container. Container Apps wants twice the vCPU, for example 0.5 vCPU with 1Gi."
   type        = string
   default     = "1Gi"
+
+  validation {
+    condition     = var.hub_memory == "${var.hub_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 0.25 vCPU with 0.5Gi, 0.5 with 1Gi, 1 with 2Gi."
+  }
 }
 
 variable "min_replicas" {
@@ -74,12 +79,22 @@ variable "ingress_cpu" {
   description = "CPU of the proxy. Not yet load tested."
   type        = number
   default     = 0.25
+
+  validation {
+    condition     = contains([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], var.ingress_cpu)
+    error_message = "Container Apps takes 0.25 to 2 vCPU in steps of 0.25."
+  }
 }
 
 variable "ingress_memory" {
   description = "Memory of the proxy. Container Apps wants twice the vCPU."
   type        = string
   default     = "0.5Gi"
+
+  validation {
+    condition     = var.ingress_memory == "${var.ingress_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 0.25 vCPU with 0.5Gi, 0.5 with 1Gi, 1 with 2Gi."
+  }
 }
 
 variable "ingress_serves_domain" {
@@ -119,8 +134,8 @@ variable "custom_domain" {
   default     = ""
 
   validation {
-    condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.custom_domain))
-    error_message = "Use a lowercase hostname such as hub.dev.contestkeeper.com."
+    condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_domain))
+    error_message = "Use a lowercase hostname with at least three labels, such as hub.dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: adopt-dns.tf would take over its records."
   }
 }
 
@@ -158,8 +173,35 @@ variable "mail_domain" {
   default     = ""
 
   validation {
-    condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.mail_domain))
-    error_message = "Use a lowercase domain such as mail.dev.contestkeeper.com."
+    condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.mail_domain))
+    error_message = "Use a lowercase subdomain with at least three labels, such as mail.dev.contestkeeper.com. The root domain keeps the SPF record of the mail forwarding, and adopt-dns.tf would take it over."
+  }
+
+  validation {
+    condition     = var.mail_domain == "" || var.mail_domain != var.custom_domain
+    error_message = "mail_domain and custom_domain must differ: they own different DNS records."
+  }
+}
+
+variable "mail_dmarc_policy" {
+  description = "Publishes a DMARC record for mail_domain with this policy: none, quarantine or reject (strict alignment, so only mail the Hub signs for the domain passes). Receivers then act on mail forged from noreply@mail_domain. Start with quarantine. Empty makes no record (the default), for a domain that already has one."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "none", "quarantine", "reject"], var.mail_dmarc_policy)
+    error_message = "Use none, quarantine or reject, or leave empty for no DMARC record."
+  }
+}
+
+variable "mail_dmarc_report_address" {
+  description = "A mailbox that receives the aggregate DMARC reports (rua). Empty asks for none. Used only with mail_dmarc_policy."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mail_dmarc_report_address == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.mail_dmarc_report_address))
+    error_message = "Use one mailbox address, such as dmarc@contestkeeper.com."
   }
 }
 
@@ -167,6 +209,55 @@ variable "image_publisher_subject" {
   description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop or :environment:production (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.image_publisher_subject == "" || can(regex("^repo:contest-keeper(@[0-9]+)?/ck-os(@[0-9]+)?:environment:(develop|production)$", var.image_publisher_subject))
+    error_message = "Use the subject of an environment of contest-keeper/ck-os: repo:contest-keeper/ck-os:environment:develop or :production, or the form with owner and repository ids."
+  }
+}
+
+variable "recordings_max_age_days" {
+  description = "A backstop for the Hub's own clean-up: blobs in the recordings container older than this many days (since last change) are deleted by storage itself. Set it above the longest retention an organizer can choose, or recordings the Hub still keeps are lost. 0 (the default) makes no rule."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.recordings_max_age_days >= 0 && var.recordings_max_age_days == floor(var.recordings_max_age_days)
+    error_message = "Use a whole number of days, or 0 for no rule."
+  }
+}
+
+variable "downloads_max_age_days" {
+  description = "Delete blobs in the downloads container older than this many days (since last change). Intended for develop so old installers and images do not accumulate. 0 (the default) makes no rule."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.downloads_max_age_days >= 0 && var.downloads_max_age_days == floor(var.downloads_max_age_days)
+    error_message = "Use a whole number of days, or 0 for no rule."
+  }
+}
+
+variable "alert_email" {
+  description = "An address that Azure mails when something looks wrong: the Hub or the proxy restarts or answers 5xx, the queue holds dead letters or a backlog, Cosmos DB throttles (429), or storage sends out a lot of data. Empty (the default) makes no alerts. Not a secret."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.alert_email))
+    error_message = "Use one mailbox address, such as ops@contestkeeper.com."
+  }
+}
+
+variable "alert_egress_gb_per_hour" {
+  description = "Storage alert: GB sent out of the downloads account in one hour. A download flood costs money by the GB, and the budget only warns a day later. Used only with alert_email."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.alert_egress_gb_per_hour > 0
+    error_message = "Use a number above 0."
+  }
 }
 
 variable "log_daily_quota_gb" {
@@ -179,12 +270,22 @@ variable "monthly_budget" {
   description = "A monthly cost budget for this environment's resource group, in the billing currency. Above 0 makes a budget that mails the owners and contributors of the group at 80 percent (forecast) and 100 percent. 0 makes none."
   type        = number
   default     = 0
+
+  validation {
+    condition     = var.monthly_budget >= 0
+    error_message = "The budget cannot be negative. 0 makes none."
+  }
 }
 
 variable "budget_start_date" {
   description = "When the budget starts, as 2026-12-01T00:00:00Z: the first day of a month, not before the current month. Empty (the default) uses the month the budget is first made in, which is then kept. Used only with monthly_budget."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.budget_start_date == "" || can(regex("^[0-9]{4}-(0[1-9]|1[0-2])-01T00:00:00Z$", var.budget_start_date))
+    error_message = "Use the first day of a month, such as 2026-12-01T00:00:00Z."
+  }
 }
 
 variable "legal_url" {
