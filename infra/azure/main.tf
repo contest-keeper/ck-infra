@@ -81,12 +81,6 @@ resource "azurerm_storage_account" "downloads" {
     type = "SystemAssigned"
   }
 
-  blob_properties {
-    delete_retention_policy {
-      days = 7
-    }
-  }
-
   # A plan that would delete or replace the account (and the recordings in it) fails here.
   lifecycle {
     prevent_destroy = true
