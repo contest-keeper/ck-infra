@@ -55,11 +55,14 @@ admin rights on the GitHub organization.
    `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
-   It also makes a second, upload-only application per environment (`ck-publish-<env>`, for `ck-forge`: Storage Blob
-   Data Contributor and Reader on the group, no Contributor) that the publish workflow uses when
+   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Storage Blob
+   Data Contributor and Reader on the whole group, so it can read, write and delete blobs in every container of the
+   group, recordings included; it has no Contributor and cannot change roles) that the publish workflow uses when
    `AZURE_PUBLISH_CLIENT_ID_<ENV>` is set, and puts a `CanNotDelete` lock on the state group. To change that group
    yourself, remove the lock first (`az lock delete --name keep-state --resource-group rg-ckhub-tfstate`); a run with
-   `REMOVE_OLD_STATE_ROLE=1` takes it off and puts it back by itself.
+   `REMOVE_OLD_STATE_ROLE=1` takes it off and puts it back by itself. After a manual change, put it back with
+   `az lock create --name keep-state --lock-type CanNotDelete --resource-group rg-ckhub-tfstate --notes "Terraform state of Keeper Hub (bootstrap.sh)"`:
+   until then the state group, which holds the environment's secrets, can be deleted.
 
 3. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
    identifiers, not secrets. That includes `AZURE_PUBLISH_CLIENT_ID_<ENV>`; without it the publish workflow keeps using the deploy identity.
@@ -226,10 +229,10 @@ are not secrets).
 | Variable | What it does |
 |---|---|
 | `alert_email` | Makes `alerts.tf`: an action group that mails this address, and metric alerts for 5xx answers of the Hub and the proxy, queue dead letters and backlog, Cosmos DB 429 and storage egress (`alert_egress_gb_per_hour`, default 2 GB an hour). There is no restart alert: Azure's `RestartCount` is a lifetime counter. |
-| `mail_dmarc_policy`, `mail_dmarc_report_address` | Publishes `_dmarc.<mail_domain>` with strict alignment and this policy (`none`, `quarantine`, `reject`). Start with `quarantine`. Leave empty on a domain that already has a DMARC record. |
-| `recordings_max_age_days` | A storage rule that deletes blobs under `recordings/` after this many days: a backstop for the Hub's own clean-up. Set it above the longest retention an organizer can choose. |
-| `log_daily_quota_gb` | Daily cap of the log workspace. Past it Azure drops logs for the rest of the day, Key Vault audit events included. |
-| `monthly_budget` | A budget that mails the owners and contributors of the group. It warns a day late and stops nothing; `alert_email` is the faster warning. |
+| `mail_dmarc_policy`, `mail_dmarc_report_address` | Publishes `_dmarc.<mail_domain>` with strict alignment and this policy (`none`, `quarantine`, `reject`). Start with `quarantine`. Leave empty on a domain that already has a DMARC record. Clearing it later, once Terraform has made or adopted the record, plans to delete `_dmarc.<mail_domain>` and the domain has no DMARC policy until the setting is restored; to keep the record in Cloudflare without Terraform, remove it from the state first (`terraform state rm`). |
+| `recordings_max_age_days` | A storage rule that deletes blobs under `recordings/` after this many days: a backstop for the Hub's own clean-up. Set it above the longest retention an organizer can choose. The `recordings` container is in the downloads storage account, whose blob soft delete keeps every deleted blob, expired recordings included, recoverable for 14 days before it is gone for good. |
+| `log_daily_quota_gb` | Daily cap of the log workspace; applies only when the Hub makes its own workspace (`shared_environment_name` empty), not in a shared environment. Past it Azure drops logs for the rest of the day, Key Vault audit events included. |
+| `monthly_budget` | A budget that mails the owners and contributors of the group. It warns a day late and stops nothing. `alert_email` only adds selected metric alerts (5xx, queue, Cosmos 429, egress): a partial warning, since costs can pass the budget without crossing any of those thresholds. |
 
 ## Deploying from your own PC instead
 
@@ -254,7 +257,7 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **Public endpoints, Entra-only keys.** Key Vault, Cosmos DB, both storage accounts and Service Bus answer on public
   addresses: Container Apps on the Consumption plan have no stable outgoing address to allow-list, and Service Bus
   Basic has no network rules. What guards them is that account keys are off (Cosmos, storage, Service Bus) or kept
-  away from the Hub (Key Vault), and every role is scoped to one container, queue or database. The access key of the
+  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Storage Blob Data Contributor and Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
   mail service is the exception; it lives in a Container App secret and in the state.
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
@@ -265,4 +268,4 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
   messages waiting in the queue. The Key Vault (`azurerm_key_vault.this`) and the downloads storage account
   (`azurerm_storage_account.downloads`), both in `infra/azure/main.tf`, have `prevent_destroy` too: remove their
   `lifecycle` blocks as well, which deletes the secrets and the recordings kept there. Keep all of these safeguards
-  for ordinary deployments. The Key Vault has purge protection, so its name stays reserved for 30 days.
+  for ordinary deployments. If you added Azure locks on the data (`az lock create`), delete them first (`az lock delete`), or the destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.

@@ -12,6 +12,12 @@ that has to be tried against a live subscription first. Each item says what is w
    on an allowed branch of any of the four, and pass the environment approval, gets all of it (read the production signing
    key from the Container App, the mail key, the Forge update key in the Key Vault, delete the group).
    - Done here: the publish workflow can use an upload-only identity (`ck-publish-<env>`, created by `bootstrap.sh`).
+   - Every federated credential the template change affects must be listed before it is adopted, each with the subject it
+     will then need: the deploy identity's credentials, the publish identity's credentials per environment (`bootstrap.sh`
+     lists only the plain and the owner/repository-id forms), and the image publisher credential in `infra/azure/main.tf`
+     (its subject must match the form `variables.tf` allows). Azure matches subjects exactly, so each one breaks if missed.
+     `deploy-website.yml` signs in as the deploy identity too, but its workflow is not `deploy.yml`: give it its own
+     credential (or identity), or binding the deploy credential to `deploy.yml` locks website deploys out.
    - To do: set `AZURE_PUBLISH_CLIENT_ID_<ENV>` after running `bootstrap.sh` again. Then add `job_workflow_ref` to the
      organisation's OIDC subject template and bind the deploy credential to `contest-keeper/ck-infra/.github/workflows/deploy.yml@refs/heads/main`,
      so a job a caller writes itself cannot sign in. Move the Forge update key's write path (ck-forge `signing-key` action)
@@ -19,14 +25,14 @@ that has to be tried against a live subscription first. Each item says what is w
 2. **The develop pipeline holds Cloudflare tokens that can reach production.** A token is scoped to a zone and an account,
    not to a hostname. If develop and production share a zone (`dev.contestkeeper.com` and `contestkeeper.com`) and one
    Cloudflare account, the develop environment's token can rewrite production DNS and overwrite the production Worker.
-   To do: give develop its own zone and account (or a separate domain), and keep the production token only in the
+   To do: give develop its own Cloudflare account and zone (a separate domain in the shared account is not enough: its token could still overwrite the production Worker), or remove that token's write access to the production Worker, and keep the production token only in the
    `production` environment.
 3. **Reviewers of the `production` environment.** The guide says "add yourself". A required reviewer who can also trigger
    the deployment is a pause, not a second pair of eyes. Use a team of at least two with "prevent self-review" when there
    is a second maintainer. Also add a narrower `CODEOWNERS` entry for `.github/workflows/deploy*.yml`, `publish-download.yml`
    and `infra/**` (the team name is not known here).
 4. **Hub addresses.** The Hub keeps its own public address next to the proxy, so a flood can skip the proxy and its queue.
-   The fix is to make the Hub app internal (`external_enabled = false`) and let the proxy call it over the environment's
+   Done once the proxy serves the domain: the Hub app is then internal only. Originally: make the Hub app internal (`external_enabled = false`) and let the proxy call it over the environment's
    internal name. It changes the address the deploy health check uses and needs a trial on develop first.
 
 ## Decide (money and availability)
@@ -41,7 +47,7 @@ that has to be tried against a live subscription first. Each item says what is w
 7. **Locks on the data.** The state group is locked by `bootstrap.sh`. Locks on Cosmos, the downloads storage, the Key
    Vault and Service Bus would stop a Contributor from deleting them, but they also block deleting their child resources
    and role assignments, which Terraform does on purpose now and then. Add them with `az lock create` once a plan shows
-   nothing to remove.
+   nothing to remove. The destroy steps in `docs/azure.md` say to delete these locks first.
 8. **Set the opt-in settings** per environment: `alert_email`, `mail_dmarc_policy` in production, `recordings_max_age_days`
    (above the longest retention an organizer can choose). See "Optional settings" in `docs/azure.md`.
 
