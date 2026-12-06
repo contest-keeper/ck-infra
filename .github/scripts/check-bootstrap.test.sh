@@ -12,9 +12,18 @@ grep -q 'az lock create --name keep-state --lock-type CanNotDelete --resource-gr
 grep -qE 'Microsoft\.Consumption' "$f" || fail "Microsoft.Consumption is not registered"
 # Names made from only 100 random bytes came out shorter than 10 characters about one run in nine.
 grep -q 'head -c 100 /dev/urandom' "$f" && fail "the state account name is made from too few random bytes"
-# A name of 10 characters must come out of the recipe.
-name=$(head -c 2000 /dev/urandom | tr -dc 'a-z0-9' | head -c 10)
-[ "${#name}" = 10 ] || fail "the random recipe gave '${name}'"
+# The name recipe is taken from the script itself and must give 10 characters after the prefix.
+recipe=$(grep -o 'ckhubtf$(.*)' "$f" | head -1 | sed 's/^ckhubtf//')
+[ -n "$recipe" ] || fail "the name recipe was not found in bootstrap.sh"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  name=$(bash -c "echo $recipe")
+  [ "${#name}" = 10 ] || { fail "the recipe in bootstrap.sh gave '${name}' (${#name} characters)"; break; }
+done
+# The lock is made after the clean-up of the old state role, and the clean-up takes it off first.
+lock_line=$(grep -n 'az lock create --name keep-state' "$f" | head -1 | cut -d: -f1)
+clean_line=$(grep -n 'az role assignment delete --ids "$old"' "$f" | tail -1 | cut -d: -f1)
+[ "$lock_line" -gt "$clean_line" ] || fail "the lock is made before the old state role clean-up"
+grep -q 'az lock delete --name keep-state' "$f" || fail "the clean-up does not take the lock off first"
 
 [ "$failed" = 0 ] && echo "check-bootstrap: ok"
 exit "$failed"
