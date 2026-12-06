@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the patterns and fixtures are literal workflow text
 # Static rules for the workflows in this repository. Run from the repository root; the rules are also run against
 # small bad workflows (the self-test at the end) so a rule that stops catching its case fails here.
 #  1. No `${{ inputs.* }}`, `github.event.*` or `github.head_ref` inside a `run:` script: a value reaches the shell
@@ -76,7 +77,9 @@ fi
 
 # Rule 5.
 w=.github/workflows/deploy-website.yml
-grep -q "terraform plan .*-out=tfplan" "$w" && grep -qE "terraform apply [^|]*tfplan$" "$w" || { echo "FAIL (5) $w does not apply the saved plan"; failed=1; }
+if ! { grep -q "terraform plan .*-out=tfplan" "$w" && grep -qE "terraform apply [^|]*tfplan$" "$w"; }; then
+  echo "FAIL (5) $w does not apply the saved plan"; failed=1
+fi
 grep -q -- "-auto-approve" "$w" && { echo "FAIL (5) $w applies with -auto-approve"; failed=1; }
 
 # Self-test: each rule must catch its own bad case and let the good case through.
