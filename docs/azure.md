@@ -127,6 +127,10 @@ deletes the resource and makes another, and the data in it is lost. `develop.tfv
 `legacy_names = true`, and a test fails if that path stops giving today's names. Moving an environment is a decision of its
 own: copy what must survive (the Cosmos data, the Key Vault secrets including the update key), take `legacy_names` out, and
 change what names the old resources (the `CK_IMAGE_DOWNLOAD_ACCOUNT` variable, the DNS records the plan shows).
+The plan will not go through while the `prevent_destroy` guards stand: they are on the Cosmos account (`cosmos.tf`), the Key
+Vault and the downloads storage account (`main.tf`) and the Service Bus namespace (`queue.tf`, when `outage_queue` is on).
+Take them out in a branch for the move only, and put them back in the next change, once the new resources exist and the
+old ones are gone.
 
 ## A name of your own for the Hub
 
