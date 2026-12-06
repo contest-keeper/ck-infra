@@ -322,9 +322,10 @@ resource "azurerm_container_app" "hub" {
     }
   }
 
-  # The sender must be verified and linked before the Hub starts sending from it.
+  # Waits for the roles only. Mail is not in this list on purpose: a mail domain that fails its verification
+  # (DNS lag, an Azure error) would otherwise stop every deploy of the Hub, a rollback included. The Hub logs and
+  # drops a mail it cannot send until the sender is linked; the run still fails at the mail step.
   depends_on = [
-    azurerm_communication_service_email_domain_association.mail,
     time_sleep.hub_roles,
   ]
 
