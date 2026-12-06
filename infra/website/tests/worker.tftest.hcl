@@ -32,7 +32,8 @@ run "the_worker_sets_the_security_headers" {
     condition = alltrue([
       strcontains(cloudflare_workers_script.site[0].content, "\"X-Content-Type-Options\", \"nosniff\""),
       strcontains(cloudflare_workers_script.site[0].content, "\"X-Frame-Options\", \"DENY\""),
-      strcontains(cloudflare_workers_script.site[0].content, "\"Referrer-Policy\""),
+      strcontains(cloudflare_workers_script.site[0].content, "\"Referrer-Policy\", \"strict-origin-when-cross-origin\""),
+      strcontains(cloudflare_workers_script.site[0].content, "\"Permissions-Policy\", \"camera=(), microphone=(), geolocation=()\""),
       strcontains(cloudflare_workers_script.site[0].content, "Strict-Transport-Security"),
     ])
     error_message = "The Worker must add the security headers: storage cannot."
