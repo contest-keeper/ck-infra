@@ -40,6 +40,11 @@ variable "hub_memory" {
   description = "Memory of the Hub container. Container Apps wants twice the vCPU, for example 0.5 vCPU with 1Gi."
   type        = string
   default     = "1Gi"
+
+  validation {
+    condition     = var.hub_memory == "${var.hub_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 0.25 vCPU with 0.5Gi, 0.5 with 1Gi, 1 with 2Gi."
+  }
 }
 
 variable "min_replicas" {
@@ -74,12 +79,22 @@ variable "ingress_cpu" {
   description = "CPU of the proxy. Not yet load tested."
   type        = number
   default     = 0.25
+
+  validation {
+    condition     = contains([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], var.ingress_cpu)
+    error_message = "Container Apps takes 0.25 to 2 vCPU in steps of 0.25."
+  }
 }
 
 variable "ingress_memory" {
   description = "Memory of the proxy. Container Apps wants twice the vCPU."
   type        = string
   default     = "0.5Gi"
+
+  validation {
+    condition     = var.ingress_memory == "${var.ingress_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 0.25 vCPU with 0.5Gi, 0.5 with 1Gi, 1 with 2Gi."
+  }
 }
 
 variable "ingress_serves_domain" {
@@ -119,8 +134,8 @@ variable "custom_domain" {
   default     = ""
 
   validation {
-    condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.custom_domain))
-    error_message = "Use a lowercase hostname such as hub.dev.contestkeeper.com."
+    condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_domain))
+    error_message = "Use a lowercase hostname with at least three labels, such as hub.dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: adopt-dns.tf would take over its records."
   }
 }
 
@@ -158,8 +173,13 @@ variable "mail_domain" {
   default     = ""
 
   validation {
-    condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.mail_domain))
-    error_message = "Use a lowercase domain such as mail.dev.contestkeeper.com."
+    condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.mail_domain))
+    error_message = "Use a lowercase subdomain with at least three labels, such as mail.dev.contestkeeper.com. The root domain keeps the SPF record of the mail forwarding, and adopt-dns.tf would take it over."
+  }
+
+  validation {
+    condition     = var.mail_domain == "" || var.mail_domain != var.custom_domain
+    error_message = "mail_domain and custom_domain must differ: they own different DNS records."
   }
 }
 
@@ -167,6 +187,11 @@ variable "image_publisher_subject" {
   description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop or :environment:production (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.image_publisher_subject == "" || can(regex("^repo:contest-keeper(@[0-9]+)?/ck-os(@[0-9]+)?:environment:(develop|production)$", var.image_publisher_subject))
+    error_message = "Use the subject of an environment of contest-keeper/ck-os: repo:contest-keeper/ck-os:environment:develop or :production, or the form with owner and repository ids."
+  }
 }
 
 variable "log_daily_quota_gb" {
@@ -179,12 +204,22 @@ variable "monthly_budget" {
   description = "A monthly cost budget for this environment's resource group, in the billing currency. Above 0 makes a budget that mails the owners and contributors of the group at 80 percent (forecast) and 100 percent. 0 makes none."
   type        = number
   default     = 0
+
+  validation {
+    condition     = var.monthly_budget >= 0
+    error_message = "The budget cannot be negative. 0 makes none."
+  }
 }
 
 variable "budget_start_date" {
   description = "When the budget starts, as 2026-12-01T00:00:00Z: the first day of a month, not before the current month. Empty (the default) uses the month the budget is first made in, which is then kept. Used only with monthly_budget."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.budget_start_date == "" || can(regex("^[0-9]{4}-(0[1-9]|1[0-2])-01T00:00:00Z$", var.budget_start_date))
+    error_message = "Use the first day of a month, such as 2026-12-01T00:00:00Z."
+  }
 }
 
 variable "legal_url" {
