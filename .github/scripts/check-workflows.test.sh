@@ -1,45 +1,117 @@
 #!/usr/bin/env bash
-# Static rules for the workflows in this repository. Run from the repository root.
+# Static rules for the workflows in this repository. Run from the repository root; the rules are also run against
+# small bad workflows (the self-test at the end) so a rule that stops catching its case fails here.
 #  1. No `${{ inputs.* }}`, `github.event.*` or `github.head_ref` inside a `run:` script: a value reaches the shell
 #     only through `env:`.
 #  2. Every actions/checkout sets `persist-credentials: false` (the deploy jobs hold an Azure token).
 #  3. Every `terraform plan` or `terraform apply` waits for the state lock instead of failing at once, because ck-hub
 #     and ck-infra deploy the same state from different repositories.
+#  4. publish-download.yml guards the version it writes to the public latest.json (behaviour tested below).
+#  5. deploy-website.yml applies the plan it summarised, never a fresh `-auto-approve` one.
 set -uo pipefail
-failed=0
 
-for f in .github/workflows/*.yml; do
-  # Lines inside a run: block (the block is every following line indented deeper than the key).
-  hits=$(awk '
+# Rule 1 on one file.
+untrusted_in_run() {
+  awk '
     function indent(s) { match(s, /^ */); return RLENGTH }
     inrun && NF && indent($0) <= runindent { inrun = 0 }
-    inrun && /\$\{\{[^}]*(inputs\.|github\.event\.|github\.head_ref)/ { print FILENAME ":" NR ": " $0 }
+    inrun && /\$\{\{.*(inputs\.|github\.event\.|github\.head_ref)/ { print FILENAME ":" NR ": " $0 }
     /^[[:space:]]*(- )?run:/ {
-      line = $0
-      sub(/^[[:space:]]*- /, "  ", line)
-      runindent = indent(line)
-      if (line ~ /run:[[:space:]]*[|>]/) { inrun = 1 }
-      else if (line ~ /\$\{\{[^}]*(inputs\.|github\.event\.|github\.head_ref)/) { print FILENAME ":" NR ": " $0 }
-    }' "$f")
-  if [ -n "$hits" ]; then echo "FAIL (1) untrusted expression in a run script:"; echo "$hits"; failed=1; fi
+      runindent = indent($0)
+      if ($0 ~ /^[[:space:]]*- run:/) runindent += 2
+      if ($0 ~ /run:[[:space:]]*[|>]/) { inrun = 1 }
+      else if ($0 ~ /\$\{\{.*(inputs\.|github\.event\.|github\.head_ref)/) { print FILENAME ":" NR ": " $0 }
+    }' "$1"
+}
 
-  # persist-credentials must appear within 8 lines after each checkout.
-  while IFS=: read -r n _; do
-    if ! grep -q "persist-credentials: false" <<< "$(sed -n "$((n + 1)),$((n + 8))p" "$f")"; then
-      echo "FAIL (2) $f:$n checkout without persist-credentials: false"; failed=1
-    fi
-  done < <(grep -n "uses: actions/checkout@" "$f")
+# Rule 2 on one file: a checkout is protected only by a setting inside its own step.
+unprotected_checkouts() {
+  awk '
+    function flush() { if (open && !ok) print FILENAME ":" line ": checkout without persist-credentials: false"; open = 0 }
+    /^[[:space:]]*- / { flush() }
+    /uses: actions\/checkout@/ { open = 1; ok = 0; line = NR }
+    open && /persist-credentials: false/ { ok = 1 }
+    END { flush() }' "$1"
+}
 
-  while IFS=: read -r n line; do
-    case "$line" in *"-lock-timeout="*) ;; *) echo "FAIL (3) $f:$n terraform plan/apply without -lock-timeout"; failed=1 ;; esac
-  done < <(grep -nE "terraform (plan|apply)" "$f" | grep -v "^[0-9]*:[[:space:]]*#")
-done
+# Rule 3 on one file: logical lines (a trailing backslash joins the next line), comments left out.
+terraform_without_lock_timeout() {
+  awk '
+    { bs = sprintf("%c", 92) }
+    substr($0, length($0), 1) == bs { printf "%s ", substr($0, 1, length($0) - 1); next }
+    { print }' "$1" | grep -E "terraform (plan|apply)" | grep -vE "^[[:space:]]*#" | grep -v -- "-lock-timeout=" || true
+}
 
-# 4. publish-download.yml checks the version it writes to the public latest.json.
-# shellcheck disable=SC2016 # the pattern is literal text of the workflow
-if ! grep -q '"\$VERSION" =~' .github/workflows/publish-download.yml; then
+check_file() {
+  local f="$1" out
+  out=$(untrusted_in_run "$f"); [ -n "$out" ] && { echo "FAIL (1) untrusted expression in a run script:"; echo "$out"; return 1; }
+  out=$(unprotected_checkouts "$f"); [ -n "$out" ] && { echo "FAIL (2) $out"; return 1; }
+  out=$(terraform_without_lock_timeout "$f"); [ -n "$out" ] && { echo "FAIL (3) $f: terraform without -lock-timeout: $out"; return 1; }
+  return 0
+}
+
+failed=0
+for f in .github/workflows/*.yml; do check_file "$f" || failed=1; done
+
+# Rule 4: take the guard out of the workflow and run it.
+guard=$(grep -o '\[\[ "\$VERSION" =~ .* \]\]' .github/workflows/publish-download.yml | head -1)
+if [ -z "$guard" ]; then
   echo "FAIL (4) publish-download.yml does not validate VERSION"; failed=1
+else
+  try() { # try <ok|fail> <label> <version>
+    if VERSION="$3" bash -c "$guard"; then got=ok; else got=fail; fi
+    [ "$got" = "$1" ] || { echo "FAIL (4) version guard: $2 gave $got"; failed=1; }
+  }
+  try ok   "release"        "0.2.0"
+  try ok   "build metadata" "1.0.0+build.5"
+  try ok   "64 characters"  "$(printf 'a%.0s' $(seq 1 64))"
+  try fail "65 characters"  "$(printf 'a%.0s' $(seq 1 65))"
+  try fail "empty"          ""
+  try fail "space"          "1 2"
+  try fail "newline"        "$(printf '1\n2')"
+  try fail "semicolon"      '1;id'
+  try fail "substitution"   '$(id)'
+  try fail "quote"          '1"2'
 fi
+
+# Rule 5.
+w=.github/workflows/deploy-website.yml
+grep -q "terraform plan .*-out=tfplan" "$w" && grep -qE "terraform apply [^|]*tfplan$" "$w" || { echo "FAIL (5) $w does not apply the saved plan"; failed=1; }
+grep -q -- "-auto-approve" "$w" && { echo "FAIL (5) $w applies with -auto-approve"; failed=1; }
+
+# Self-test: each rule must catch its own bad case and let the good case through.
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/w"
+expect() { # expect <ok|fail> <label> <file>
+  if check_file "$3" > /dev/null; then got=ok; else got=fail; fi
+  [ "$got" = "$1" ] || { echo "FAIL (self-test) $2: expected $1, got $got"; failed=1; }
+}
+cat > "$tmp/w/good.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - uses: actions/checkout@abc
+        with:
+          persist-credentials: false
+      - run: |
+          echo "$X"
+      - name: later
+        env:
+          VERSION: ${{ inputs.version }}
+        run: terraform plan -input=false \
+          -lock-timeout=10m -out=tfplan
+YML
+expect ok "good workflow" "$tmp/w/good.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: |\n          echo ${{ inputs.v }}\n' > "$tmp/w/direct.yml"
+expect fail "direct expression in run" "$tmp/w/direct.yml"
+printf "jobs:\n  a:\n    steps:\n      - run: |\n          echo \${{ format('{0}', inputs.v) }}\n" > "$tmp/w/brace.yml"
+expect fail "expression with braces in run" "$tmp/w/brace.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: echo ${{ github.event.pull_request.title }}\n' > "$tmp/w/oneline.yml"
+expect fail "one-line run" "$tmp/w/oneline.yml"
+printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@abc\n      - uses: actions/checkout@abc\n        with:\n          persist-credentials: false\n' > "$tmp/w/two.yml"
+expect fail "first of two checkouts unprotected" "$tmp/w/two.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: terraform apply -input=false \\n          tfplan\n' > "$tmp/w/lock.yml"
+expect fail "terraform without lock timeout" "$tmp/w/lock.yml"
 
 [ "$failed" = 0 ] && echo "check-workflows: ok"
 exit "$failed"
