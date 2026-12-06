@@ -1,10 +1,10 @@
 # Keeper Hub on Azure
 
-Two environments, each in its own resource group, with its own state, database and Azure identity:
+Two environments, each in its own Azure subscription, with its own state, database and Azure identity. The resource group has the same name (`rg-ckhub`) in both, because the subscription is the environment:
 
 | Environment | Resource group | Runs | Deployed |
 |---|---|---|---|
-| `develop` | `rg-ckhub-dev` | the newest `develop` build (`:sha-<commit>`), sleeps when idle | automatically after every merge to `develop` |
+| `develop` | `rg-ckhub` | the newest `develop` build (`:sha-<commit>`), sleeps when idle | automatically after every merge to `develop` |
 | `production` | `rg-ckhub` | a released version (`:0.2.0`), always on | automatically after every Hub release, once you approve it |
 
 What each one contains:
@@ -128,7 +128,7 @@ deploy. Read the values with `terraform output custom_domain_target` (the CNAME'
 ## Running in an environment that already exists
 
 `shared_environment_name` and `shared_environment_resource_group` in the tfvars make the Hub join an existing
-Container Apps environment instead of making one (develop joins `kc-dash-env`). Terraform only reads that
+Container Apps environment instead of making one (develop once joined `kc-dash-env`; no environment file in this repository sets it today, so the Hub makes its own). Terraform only reads that
 environment; it never changes or deletes it. The Hub's own environment and log workspace are not made, and
 its logs go to the shared environment's workspace.
 
@@ -212,6 +212,19 @@ az rest --method get --url "https://management.azure.com$(terraform output -raw 
 Mail is sent per mail, a fraction of a cent each, with no fixed fee. A mail that cannot be sent is logged by the Hub
 with its error and dropped; look in the Container App's console log.
 
+## Optional settings
+
+All are off until set, and none changes a running environment by itself. Set them in the environment's tfvars file (they
+are not secrets).
+
+| Variable | What it does |
+|---|---|
+| `alert_email` | Makes `alerts.tf`: an action group that mails this address, and metric alerts for 5xx answers of the Hub and the proxy, queue dead letters and backlog, Cosmos DB 429 and storage egress (`alert_egress_gb_per_hour`, default 2 GB an hour). There is no restart alert: Azure's `RestartCount` is a lifetime counter. |
+| `mail_dmarc_policy`, `mail_dmarc_report_address` | Publishes `_dmarc.<mail_domain>` with strict alignment and this policy (`none`, `quarantine`, `reject`). Start with `quarantine`. Leave empty on a domain that already has a DMARC record. |
+| `recordings_max_age_days` | A storage rule that deletes blobs under `recordings/` after this many days: a backstop for the Hub's own clean-up. Set it above the longest retention an organizer can choose. |
+| `log_daily_quota_gb` | Daily cap of the log workspace. Past it Azure drops logs for the rest of the day, Key Vault audit events included. |
+| `monthly_budget` | A budget that mails the owners and contributors of the group. It warns a day late and stops nothing; `alert_email` is the faster warning. |
+
 ## Deploying from your own PC instead
 
 ```sh
@@ -232,6 +245,11 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
   (`storage self-test: ... accepts the links`). Rollback: revert the change that removed `CK_DOWNLOAD_KEY` and deploy.
   Terraform's `moved` blocks stay until a plan against every environment's state shows nothing to move (the
   production environment has not been deployed yet, so it cannot be checked from here).
+- **Public endpoints, Entra-only keys.** Key Vault, Cosmos DB, both storage accounts and Service Bus answer on public
+  addresses: Container Apps on the Consumption plan have no stable outgoing address to allow-list, and Service Bus
+  Basic has no network rules. What guards them is that account keys are off (Cosmos, storage, Service Bus) or kept
+  away from the Hub (Key Vault), and every role is scoped to one container, queue or database. The access key of the
+  mail service is the exception; it lives in a Container App secret and in the state.
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
 - **Updating the Hub** is running the workflow with a new version. Rolling back is running it with the old one.

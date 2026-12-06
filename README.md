@@ -68,8 +68,8 @@ publishes with an SBOM and a signed build provenance attestation. Pin a version 
 ### Azure
 
 Run `infra/azure/bootstrap.sh` once, set the GitHub variables and environments it prints, then let
-`ck-hub` deploy: every merge to `develop` goes to the develop environment. Production is deployed by hand
-with the **Deploy to Azure** workflow ([`deploy-azure.yml`](.github/workflows/deploy-azure.yml)).
+`ck-hub` deploy: every merge to `develop` goes to the develop environment. Production is deployed after every Hub release, once a reviewer approves the `production` environment, or by hand
+with the **Deploy to Azure** workflow ([`deploy-azure.yml`](.github/workflows/deploy-azure.yml)); it runs release versions only.
 On Azure the Hub can answer on its own domain with a managed certificate (DNS records are made in
 Cloudflare by the deploy) and sends mail through Azure Communication Services Email
 ([`infra/azure/mail.tf`](infra/azure/mail.tf)). Details: [`docs/azure.md`](docs/azure.md).
