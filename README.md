@@ -91,7 +91,8 @@ After the first deploy, make the first organizer account
 - GitHub Actions signs in to Azure with OIDC: there is no client secret. Each environment has its own
   identity, and the GitHub environment rules decide who can deploy.
 - Cosmos DB has key sign-in switched off; the Hub uses its managed identity.
-- The Terraform state is private and holds secrets, such as the mail access key.
+- The Hub's secrets are in the Key Vault and never in the Terraform state. The state is still private: it holds
+  the mail access key (Azure reports it on the Communication Service) and the image pull token.
 
 ## Troubleshooting
 
