@@ -175,7 +175,7 @@ variable "alert_email" {
   default     = ""
 
   validation {
-    condition     = var.alert_email == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[a-z]{2,}$", var.alert_email))
+    condition     = var.alert_email == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.alert_email))
     error_message = "Use one mailbox address, such as ops@contestkeeper.com."
   }
 }
