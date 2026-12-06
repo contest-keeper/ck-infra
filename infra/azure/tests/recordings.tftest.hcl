@@ -60,3 +60,26 @@ run "a_negative_age_is_refused" {
   }
   expect_failures = [var.recordings_max_age_days]
 }
+
+run "downloads_rule_covers_only_the_downloads_container" {
+  command = plan
+  variables {
+    downloads_max_age_days = 7
+  }
+  assert {
+    condition     = one(azurerm_storage_management_policy.recordings[0].rule).filters[0].prefix_match == toset(["downloads/"])
+    error_message = "The downloads rule must cover only the downloads container."
+  }
+  assert {
+    condition     = one(one(azurerm_storage_management_policy.recordings[0].rule).actions[0].base_blob).delete_after_days_since_modification_greater_than == 7
+    error_message = "The age must be the configured number of days."
+  }
+}
+
+run "a_negative_downloads_age_is_refused" {
+  command = plan
+  variables {
+    downloads_max_age_days = -1
+  }
+  expect_failures = [var.downloads_max_age_days]
+}
