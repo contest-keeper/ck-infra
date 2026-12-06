@@ -25,7 +25,7 @@ for f in .github/workflows/*.yml; do
 
   # persist-credentials must appear within 8 lines after each checkout.
   while IFS=: read -r n _; do
-    if ! sed -n "$((n + 1)),$((n + 8))p" "$f" | grep -q "persist-credentials: false"; then
+    if ! grep -q "persist-credentials: false" <<< "$(sed -n "$((n + 1)),$((n + 8))p" "$f")"; then
       echo "FAIL (2) $f:$n checkout without persist-credentials: false"; failed=1
     fi
   done < <(grep -n "uses: actions/checkout@" "$f")
@@ -36,6 +36,7 @@ for f in .github/workflows/*.yml; do
 done
 
 # 4. publish-download.yml checks the version it writes to the public latest.json.
+# shellcheck disable=SC2016 # the pattern is literal text of the workflow
 if ! grep -q '"\$VERSION" =~' .github/workflows/publish-download.yml; then
   echo "FAIL (4) publish-download.yml does not validate VERSION"; failed=1
 fi
