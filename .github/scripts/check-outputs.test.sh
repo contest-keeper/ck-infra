@@ -6,12 +6,12 @@ set -uo pipefail
 allowed=" image_publisher_client_id "
 failed=0
 for f in infra/*/outputs.tf; do
-  for name in $(grep -oE '^output "[a-z_]+"' "$f" | cut -d'"' -f2); do
+  while read -r name; do
     case "$allowed" in *" $name "*) continue ;; esac
     if ! grep -rqw "$name" .github docs README.md; then
       echo "FAIL: output $name in $f is read by no workflow and not in the docs"; failed=1
     fi
-  done
+  done < <(grep -oE '^output "[a-z_]+"' "$f" | cut -d'"' -f2)
 done
 [ "$failed" = 0 ] && echo "check-outputs: ok"
 exit "$failed"
