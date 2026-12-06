@@ -227,6 +227,17 @@ variable "recordings_max_age_days" {
   }
 }
 
+variable "downloads_max_age_days" {
+  description = "Delete blobs in the downloads container older than this many days (since last change). Intended for develop so old installers and images do not accumulate. 0 (the default) makes no rule."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.downloads_max_age_days >= 0 && var.downloads_max_age_days == floor(var.downloads_max_age_days)
+    error_message = "Use a whole number of days, or 0 for no rule."
+  }
+}
+
 variable "log_daily_quota_gb" {
   description = "The most the Hub's log workspace takes in per day, in GB. -1 is no limit. Past it, logs (the Key Vault audit events too) are dropped until the next day."
   type        = number
