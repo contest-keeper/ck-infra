@@ -1,6 +1,7 @@
 output "hub_url" {
-  description = "Where organizers and sticks reach the Hub. HTTPS, with Azure's own certificate."
-  value       = "https://${azurerm_container_app.hub.ingress[0].fqdn}"
+  description = "Where organizers and sticks reach the Hub. HTTPS, with Azure's own certificate. Once the proxy serves the custom domain the Hub is internal, so this is the proxy's address."
+  # The deploy checks this address from outside: the Hub's own address does not answer there once it is internal.
+  value = var.ingress_serves_domain ? "https://${azurerm_container_app.ingress[0].ingress[0].fqdn}" : "https://${azurerm_container_app.hub.ingress[0].fqdn}"
 }
 
 output "ingress_url" {
