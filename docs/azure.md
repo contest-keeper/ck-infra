@@ -100,6 +100,34 @@ verified either: the password prompt needs a terminal.
 
 Then, as an owner or admin of an organization, tell the Hub about your sticks from Keeper Forge (`ck-forge registry push --hub <address> --user you@example.org`).
 
+## Resource names
+
+Names follow Microsoft's Cloud Adoption Framework convention, `<type>-<workload>-<environment>-<instance>`, with the
+abbreviations of its [resource-abbreviations table](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations).
+The workload is `ckhub`, the environment `dev` or `prod` (the `environment` variable) and the instance `001`. For `dev`:
+
+| Resource | Name |
+|---|---|
+| Key Vault | `kv-ckhub-dev-001` |
+| Cosmos DB account | `cosmos-ckhub-dev-001` |
+| Service Bus namespace | `sbns-ckhub-dev-001` |
+| Container Apps environment | `cae-ckhub-dev-001` |
+| Container Apps (Hub, proxy) | `ca-ckhub-hub-dev-001`, `ca-ckhub-ingress-dev-001` |
+| Managed identities | `id-ckhub-hub-dev-001`, `id-ckhub-ingress-dev-001`, `id-ckhub-publish-dev-001` |
+| Log Analytics workspace | `log-ckhub-dev-001` |
+| Communication Services | `acs-ckhub-dev-001` |
+| Storage account (downloads) | `stckhubdev001` (no dashes: storage names cannot have them) |
+
+The email service (`ecs-...`), the alerts and the budget have no entry in Microsoft's table and keep their prefix with
+the same ending.
+
+**Environments that already exist keep the names they were made with**, which end in a random suffix (`ca-ckhub-i2s17`).
+Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus namespace or Container App: a new name
+deletes the resource and makes another, and the data in it is lost. `develop.tfvars` and `production.tfvars` therefore set
+`legacy_names = true`, and a test fails if that path stops giving today's names. Moving an environment is a decision of its
+own: copy what must survive (the Cosmos data, the Key Vault secrets including the update key), take `legacy_names` out, and
+change what names the old resources (the `CK_IMAGE_DOWNLOAD_ACCOUNT` variable, the DNS records the plan shows).
+
 ## A name of your own for the Hub
 
 **Only in a regular environment.** An *express* Container Apps environment refuses custom domains: the deploy

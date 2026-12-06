@@ -40,7 +40,7 @@ resource "azurerm_email_communication_service_domain_sender_username" "noreply" 
 
 resource "azurerm_communication_service" "mail" {
   count               = local.mail ? 1 : 0
-  name                = "cs-${local.base}"
+  name                = local.names.communication
   resource_group_name = data.azurerm_resource_group.this.name
   data_location       = "Europe"
   tags                = var.tags

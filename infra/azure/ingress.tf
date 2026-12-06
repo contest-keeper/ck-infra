@@ -5,7 +5,7 @@
 resource "azurerm_user_assigned_identity" "ingress" {
   count = var.outage_queue ? 1 : 0
 
-  name                = "id-${local.base}-ingress"
+  name                = local.names.ingress_identity
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   tags                = var.tags
@@ -54,7 +54,7 @@ resource "time_sleep" "ingress_roles" {
 resource "azurerm_container_app" "ingress" {
   count = var.outage_queue ? 1 : 0
 
-  name                         = "ca-${local.base}-in"
+  name                         = local.names.ingress_app
   resource_group_name          = data.azurerm_resource_group.this.name
   container_app_environment_id = local.own_environment ? azurerm_container_app_environment.this[0].id : data.azurerm_container_app_environment.shared[0].id
   revision_mode                = "Single"

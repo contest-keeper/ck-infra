@@ -9,7 +9,7 @@
 resource "azurerm_servicebus_namespace" "this" {
   count = var.outage_queue ? 1 : 0
 
-  name                = "sb-${local.base}"
+  name                = local.names.service_bus
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   sku                 = "Basic"

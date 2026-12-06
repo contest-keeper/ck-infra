@@ -8,7 +8,21 @@ resource "random_string" "suffix" {
 
 locals {
   suffix = random_string.suffix.result
-  base   = "${var.name}-${local.suffix}"
+  # Microsoft's naming convention (Cloud Adoption Framework): <type>-<workload>-<environment>-<instance>, with the
+  # type abbreviations of its resource-abbreviations table. legacy_names keeps the names made before it, which end in
+  # a random suffix: a rename means deleting the resource, so an existing environment keeps them until it is moved.
+  base = var.legacy_names ? "${var.name}-${local.suffix}" : "${var.name}-${var.environment}-001"
+  names = {
+    key_vault        = var.legacy_names ? "kv-${var.name}-${local.suffix}" : "kv-${local.base}"
+    downloads        = var.legacy_names ? "${var.name}dl${local.suffix}" : "st${var.name}${var.environment}001"
+    hub_identity     = var.legacy_names ? "id-${local.base}" : "id-${var.name}-hub-${var.environment}-001"
+    publish_identity = var.legacy_names ? "id-${local.base}-image-publish" : "id-${var.name}-publish-${var.environment}-001"
+    ingress_identity = var.legacy_names ? "id-${local.base}-ingress" : "id-${var.name}-ingress-${var.environment}-001"
+    hub_app          = var.legacy_names ? "ca-${local.base}" : "ca-${var.name}-hub-${var.environment}-001"
+    ingress_app      = var.legacy_names ? "ca-${local.base}-in" : "ca-${var.name}-ingress-${var.environment}-001"
+    service_bus      = var.legacy_names ? "sb-${local.base}" : "sbns-${local.base}"
+    communication    = var.legacy_names ? "cs-${local.base}" : "acs-${local.base}"
+  }
 }
 
 # Made by bootstrap.sh, so the identity that deploys needs rights on this one group only.
@@ -23,7 +37,7 @@ data "azurerm_resource_group" "this" {
 # ---------------------------------------------------------------- secrets
 
 resource "azurerm_key_vault" "this" {
-  name                       = "kv-${var.name}-${local.suffix}"
+  name                       = local.names.key_vault
   resource_group_name        = data.azurerm_resource_group.this.name
   location                   = data.azurerm_resource_group.this.location
   tenant_id                  = data.azurerm_client_config.current.tenant_id
@@ -50,7 +64,7 @@ resource "azurerm_role_assignment" "deployer_secrets" {
 # Installers live in a private container. The Hub sends visitors to a link that works for a few
 # minutes, signed with this account's key, so the storage address is never public.
 resource "azurerm_storage_account" "downloads" {
-  name                            = "${var.name}dl${local.suffix}"
+  name                            = local.names.downloads
   resource_group_name             = data.azurerm_resource_group.this.name
   location                        = data.azurerm_resource_group.this.location
   account_tier                    = "Standard"
@@ -157,7 +171,7 @@ resource "azurerm_storage_management_policy" "recordings" {
 # itself (the vault also holds the Forge update signing key, which nothing the Hub does reads); instead, it
 # may read only its own secrets (secrets.tf), one role per secret.
 resource "azurerm_user_assigned_identity" "hub" {
-  name                = "id-${local.base}"
+  name                = local.names.hub_identity
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   tags                = var.tags
@@ -269,7 +283,7 @@ resource "azurerm_container_app_environment" "this" {
 }
 
 resource "azurerm_container_app" "hub" {
-  name                         = "ca-${local.base}"
+  name                         = local.names.hub_app
   resource_group_name          = data.azurerm_resource_group.this.name
   container_app_environment_id = local.own_environment ? azurerm_container_app_environment.this[0].id : data.azurerm_container_app_environment.shared[0].id
   revision_mode                = "Single"
@@ -545,7 +559,7 @@ resource "terraform_data" "hub_certificate" {
 # its production environment for releases, so each environment names its own subject.
 resource "azurerm_user_assigned_identity" "image_publisher" {
   count               = var.image_publisher_subject != "" ? 1 : 0
-  name                = "id-${local.base}-image-publish"
+  name                = local.names.publish_identity
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   tags                = var.tags
