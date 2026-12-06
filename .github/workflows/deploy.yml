@@ -111,6 +111,7 @@ jobs:
         with:
           repository: contest-keeper/ck-infra
           ref: ${{ inputs.infra_ref }}
+          persist-credentials: false
       # infra_ref is checked above (develop or main), so this script is the reviewed one. It stops a tag that is
       # not a plain tag, and a production deploy that is not a release or lacks its key and variables.
       - name: Check the image tag and the production inputs
@@ -148,7 +149,7 @@ jobs:
             -backend-config="use_oidc=true"
       - name: Plan
         run: |
-          terraform plan -input=false -var-file="environments/${ENVIRONMENT}.tfvars" -out=tfplan
+          terraform plan -input=false -lock-timeout=10m -var-file="environments/${ENVIRONMENT}.tfvars" -out=tfplan
           # Only the resource addresses and actions, never values, so no secret can reach the summary.
           {
             echo "### Terraform plan (${ENVIRONMENT}, ck-infra ${INFRA_REF})"
@@ -159,7 +160,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Apply
         if: inputs.apply
-        run: terraform apply -input=false tfplan
+        run: terraform apply -input=false -lock-timeout=10m tfplan
       - name: Show the address
         if: inputs.apply
         run: |

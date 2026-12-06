@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
@@ -41,6 +43,9 @@ jobs:
       - run: terraform init -backend=false -input=false
         working-directory: infra/azure
       - run: terraform validate
+        working-directory: infra/azure
+      - name: Test the variable checks (providers are mocked, nothing leaves the runner)
+        run: terraform test
         working-directory: infra/azure
       - run: terraform init -backend=false -input=false
         working-directory: infra/website

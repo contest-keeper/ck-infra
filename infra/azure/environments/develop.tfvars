@@ -12,5 +12,11 @@ ingress_min_replicas = 0
 ingress_serves_domain = true
 # The goal for develop is under 5 a month in total: Azure mails the owners when it is forecast to pass.
 monthly_budget = 5
+# Delete test recordings after 3 days so dev storage does not accumulate.
+recordings_max_age_days = 3
+# Delete old dev installers and images after 7 days.
+downloads_max_age_days = 7
 # The legal pages the Hub links to.
 legal_url = "https://dev.contestkeeper.com/legal"
+# Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
+mail_dmarc_policy = "quarantine"
