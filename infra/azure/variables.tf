@@ -183,6 +183,28 @@ variable "mail_domain" {
   }
 }
 
+variable "mail_dmarc_policy" {
+  description = "Publishes a DMARC record for mail_domain with this policy: none, quarantine or reject (strict alignment, so only mail the Hub signs for the domain passes). Receivers then act on mail forged from noreply@mail_domain. Start with quarantine. Empty makes no record (the default), for a domain that already has one."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "none", "quarantine", "reject"], var.mail_dmarc_policy)
+    error_message = "Use none, quarantine or reject, or leave empty for no DMARC record."
+  }
+}
+
+variable "mail_dmarc_report_address" {
+  description = "A mailbox that receives the aggregate DMARC reports (rua). Empty asks for none. Used only with mail_dmarc_policy."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mail_dmarc_report_address == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[a-z]{2,}$", var.mail_dmarc_report_address))
+    error_message = "Use one mailbox address, such as dmarc@contestkeeper.com."
+  }
+}
+
 variable "image_publisher_subject" {
   description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop or :environment:production (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
   type        = string
