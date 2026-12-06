@@ -15,13 +15,23 @@ set -uo pipefail
 untrusted_in_run() {
   awk '
     function indent(s) { match(s, /^ */); return RLENGTH }
+    function has_untrusted(s,    rest, end, expr) {
+      while (match(s, /\$\{\{/)) {
+        rest = substr(s, RSTART + 3)
+        end = index(rest, "}}")
+        if (end == 0) { expr = rest; s = "" }
+        else { expr = substr(rest, 1, end - 1); s = substr(rest, end + 2) }
+        if (expr ~ /(inputs\.|github\.event\.|github\.head_ref)/) return 1
+      }
+      return 0
+    }
     inrun && NF && indent($0) <= runindent { inrun = 0 }
-    inrun && /\$\{\{.*(inputs\.|github\.event\.|github\.head_ref)/ { print FILENAME ":" NR ": " $0 }
+    inrun && has_untrusted($0) { print FILENAME ":" NR ": " $0 }
     /^[[:space:]]*(- )?run:/ {
       runindent = indent($0)
       if ($0 ~ /^[[:space:]]*- run:/) runindent += 2
       if ($0 ~ /run:[[:space:]]*[|>]/) { inrun = 1 }
-      else if ($0 ~ /\$\{\{.*(inputs\.|github\.event\.|github\.head_ref)/) { print FILENAME ":" NR ": " $0 }
+      else if (has_untrusted($0)) { print FILENAME ":" NR ": " $0 }
     }' "$1"
 }
 
@@ -38,9 +48,19 @@ unprotected_checkouts() {
 # Rule 3 on one file: logical lines (a trailing backslash joins the next line), comments left out.
 terraform_without_lock_timeout() {
   awk '
-    { bs = sprintf("%c", 92) }
-    substr($0, length($0), 1) == bs { printf "%s ", substr($0, 1, length($0) - 1); next }
-    { print }' "$1" | grep -E "terraform (plan|apply)" | grep -vE "^[[:space:]]*#" | grep -v -- "-lock-timeout=" || true
+    function check_line(s,    n, cmds, i) {
+      if (s == "" || s ~ /^[[:space:]]*#/) return
+      n = split(s, cmds, /(&&|\|\||[;|&])/)
+      for (i = 1; i <= n; i++) {
+        if (cmds[i] ~ /terraform[[:space:]]+(plan|apply)/ && cmds[i] !~ /-lock-timeout=/) {
+          print cmds[i]
+        }
+      }
+    }
+    BEGIN { bs = sprintf("%c", 92) }
+    substr($0, length($0), 1) == bs { line = line " " substr($0, 1, length($0) - 1); next }
+    { check_line(line " " $0); line = "" }
+    END { check_line(line) }' "$1"
 }
 
 check_file() {
@@ -109,12 +129,16 @@ printf 'jobs:\n  a:\n    steps:\n      - run: |\n          echo ${{ inputs.v }}\
 expect fail "direct expression in run" "$tmp/w/direct.yml"
 printf "jobs:\n  a:\n    steps:\n      - run: |\n          echo \${{ format('{0}', inputs.v) }}\n" > "$tmp/w/brace.yml"
 expect fail "expression with braces in run" "$tmp/w/brace.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: |\n          cat "${{ github.workspace }}/inputs.json"\n' > "$tmp/w/safe-filename.yml"
+expect ok "safe expression before inputs filename" "$tmp/w/safe-filename.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: echo ${{ github.event.pull_request.title }}\n' > "$tmp/w/oneline.yml"
 expect fail "one-line run" "$tmp/w/oneline.yml"
 printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@abc\n      - uses: actions/checkout@abc\n        with:\n          persist-credentials: false\n' > "$tmp/w/two.yml"
 expect fail "first of two checkouts unprotected" "$tmp/w/two.yml"
-printf 'jobs:\n  a:\n    steps:\n      - run: terraform apply -input=false \\n          tfplan\n' > "$tmp/w/lock.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: terraform apply -input=false \\\n          tfplan\n' > "$tmp/w/lock.yml"
 expect fail "terraform without lock timeout" "$tmp/w/lock.yml"
+printf 'jobs:\n  a:\n    steps:\n      - run: |\n          terraform plan -out=tfplan \\\n            && terraform apply -lock-timeout=10m tfplan\n' > "$tmp/w/chained-lock.yml"
+expect fail "terraform plan without lock timeout chained with apply" "$tmp/w/chained-lock.yml"
 
 [ "$failed" = 0 ] && echo "check-workflows: ok"
 exit "$failed"
