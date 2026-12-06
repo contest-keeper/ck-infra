@@ -97,3 +97,11 @@ run "a_report_list_is_refused" {
   }
   expect_failures = [var.mail_dmarc_report_address]
 }
+
+run "an_uppercase_domain_in_the_report_address_is_accepted" {
+  command = plan
+  variables {
+    mail_dmarc_policy         = "reject"
+    mail_dmarc_report_address = "dmarc@EXAMPLE.ORG"
+  }
+}

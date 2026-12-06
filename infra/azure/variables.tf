@@ -200,7 +200,7 @@ variable "mail_dmarc_report_address" {
   default     = ""
 
   validation {
-    condition     = var.mail_dmarc_report_address == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[a-z]{2,}$", var.mail_dmarc_report_address))
+    condition     = var.mail_dmarc_report_address == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.mail_dmarc_report_address))
     error_message = "Use one mailbox address, such as dmarc@contestkeeper.com."
   }
 }
