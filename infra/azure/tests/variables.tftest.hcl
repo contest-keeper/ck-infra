@@ -115,3 +115,12 @@ run "a_budget_start_inside_a_month_is_refused" {
   }
   expect_failures = [var.budget_start_date]
 }
+
+run "the_proxy_cpu_must_be_a_container_apps_step" {
+  command = plan
+  variables {
+    ingress_cpu    = 0.3
+    ingress_memory = "0.6Gi"
+  }
+  expect_failures = [var.ingress_cpu]
+}
