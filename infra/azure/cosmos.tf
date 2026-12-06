@@ -29,12 +29,11 @@ resource "azurerm_cosmosdb_account" "this" {
     type = "SystemAssigned"
   }
 
-  # Sonar S6364: keep a week of backups, one copy a day. The first two copies are free; the other five are
-  # billed per GB, which is cents while the database is small.
+  # Continuous backup with 7 days of history: restore to any second, not just to last night's copy. The 7-day tier
+  # costs nothing extra. Moving from the daily copies is one-way: it cannot be switched back.
   backup {
-    type                = "Periodic"
-    interval_in_minutes = 1440
-    retention_in_hours  = 168
+    type = "Continuous"
+    tier = "Continuous7Days"
   }
 
   # A plan that would delete or replace the account (and its data) fails here.
