@@ -25,7 +25,7 @@ variables {
 run "no_alerts_by_default" {
   command = plan
   assert {
-    condition     = length(azurerm_monitor_action_group.alerts) == 0 && length(azurerm_monitor_metric_alert.restarts) == 0 && length(azurerm_monitor_metric_alert.cosmos_throttled) == 0
+    condition     = length(azurerm_monitor_action_group.alerts) == 0 && length(azurerm_monitor_metric_alert.errors) == 0 && length(azurerm_monitor_metric_alert.cosmos_throttled) == 0
     error_message = "Alerts are opt-in: they need a mailbox."
   }
 }
@@ -36,7 +36,7 @@ run "the_hub_alone_without_the_queue" {
     alert_email = "ops@example.org"
   }
   assert {
-    condition     = length(azurerm_monitor_action_group.alerts) == 1 && length(azurerm_monitor_metric_alert.restarts) == 1 && length(azurerm_monitor_metric_alert.errors) == 1 && length(azurerm_monitor_metric_alert.dead_letters) == 0
+    condition     = length(azurerm_monitor_action_group.alerts) == 1 && length(azurerm_monitor_metric_alert.errors) == 1 && length(azurerm_monitor_metric_alert.dead_letters) == 0
     error_message = "One Hub, no proxy and no queue alerts without the queue."
   }
   assert {
@@ -52,8 +52,8 @@ run "the_proxy_and_the_queue_are_watched_when_they_exist" {
     outage_queue = true
   }
   assert {
-    condition     = length(azurerm_monitor_metric_alert.restarts) == 2 && length(azurerm_monitor_metric_alert.errors) == 2 && length(azurerm_monitor_metric_alert.dead_letters) == 1 && length(azurerm_monitor_metric_alert.backlog) == 1
-    error_message = "The proxy restarts and errors, and the queue dead letters and backlog, must be watched."
+    condition     = length(azurerm_monitor_metric_alert.errors) == 2 && length(azurerm_monitor_metric_alert.dead_letters) == 1 && length(azurerm_monitor_metric_alert.backlog) == 1
+    error_message = "The proxy errors, and the queue dead letters and backlog, must be watched."
   }
 }
 

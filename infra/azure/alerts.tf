@@ -1,6 +1,7 @@
 # Alerts that mail alert_email when something is wrong. The budget (budget.tf) warns about money a day late; these
-# warn about the cause within minutes. Only made when alert_email is set. The Hub and the proxy are single copies, so
-# one restart is already news.
+# warn about the cause within minutes. Only made when alert_email is set. There is no restart alert on purpose: Azure's
+# RestartCount is a lifetime counter per replica, so one old restart would keep any threshold breached; 5xx answers
+# are what a crash loop looks like from outside.
 
 locals {
   alerts = var.alert_email != ""
@@ -23,30 +24,6 @@ resource "azurerm_monitor_action_group" "alerts" {
     name                    = "owner"
     email_address           = var.alert_email
     use_common_alert_schema = true
-  }
-}
-
-resource "azurerm_monitor_metric_alert" "restarts" {
-  for_each            = local.watched_apps
-  name                = "restarts-${each.key}-${local.base}"
-  resource_group_name = data.azurerm_resource_group.this.name
-  scopes              = [each.value.id]
-  description         = "The ${each.key} restarted: a crash, a failed probe or a flood. It runs as one copy, so every restart is a gap."
-  severity            = 2
-  frequency           = "PT5M"
-  window_size         = "PT15M"
-  tags                = var.tags
-
-  criteria {
-    metric_namespace = "Microsoft.App/containerApps"
-    metric_name      = "RestartCount"
-    aggregation      = "Total"
-    operator         = "GreaterThan"
-    threshold        = 1
-  }
-
-  action {
-    action_group_id = azurerm_monitor_action_group.alerts[0].id
   }
 }
 
