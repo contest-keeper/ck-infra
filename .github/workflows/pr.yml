@@ -42,6 +42,9 @@ jobs:
         working-directory: infra/azure
       - run: terraform validate
         working-directory: infra/azure
+      - name: Test the variable checks (providers are mocked, nothing leaves the runner)
+        run: terraform test
+        working-directory: infra/azure
       - run: terraform init -backend=false -input=false
         working-directory: infra/website
       - run: terraform validate
