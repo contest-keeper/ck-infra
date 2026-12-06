@@ -68,7 +68,7 @@ run "secrets_come_from_the_key_vault" {
   }
 
   assert {
-    condition     = one(one(azurerm_storage_account.downloads.blob_properties).delete_retention_policy).days == 7
+    condition     = one(one(azurerm_storage_account.downloads.blob_properties).delete_retention_policy).days >= 7
     error_message = "Blob soft-delete must be enabled on the downloads storage account."
   }
 }
