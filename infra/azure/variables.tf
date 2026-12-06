@@ -9,6 +9,23 @@ variable "name" {
   }
 }
 
+variable "environment" {
+  description = "The environment in resource names: dev, test or prod (Microsoft's abbreviations). Not used while legacy_names is on."
+  type        = string
+  default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "test", "prod"], var.environment)
+    error_message = "Use dev, test or prod."
+  }
+}
+
+variable "legacy_names" {
+  description = "Keep the resource names made before the Microsoft naming convention (they end in a random suffix). Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus namespace or Container App: a different name deletes the resource and makes a new one, with its data lost. An environment that already exists keeps this on until it is moved on purpose."
+  type        = bool
+  default     = false
+}
+
 variable "resource_group_name" {
   description = "The resource group bootstrap.sh made for the Hub (it makes rg-ckhub in each subscription). Everything is created inside it, in its region."
   type        = string

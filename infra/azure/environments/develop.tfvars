@@ -1,6 +1,10 @@
 # Develop: its own small copy, asleep when nobody uses it. Names and domains are not set here: the names
 # default in variables.tf and the domains come from the GitHub environment variables HUB_DOMAIN and
 # MAIL_DOMAIN (see deploy.yml).
+# Names made before the Microsoft naming convention. Taking legacy_names out renames, so deletes and remakes,
+# the Cosmos account, Key Vault, storage, Service Bus and Container Apps with their data (see variables.tf).
+legacy_names = true
+environment  = "dev"
 min_replicas = 0
 # The smallest size the Hub runs in. It sleeps when idle, so it costs little; a load test of the
 # develop Hub is the only reason to raise it.

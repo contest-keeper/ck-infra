@@ -1,6 +1,10 @@
 # Production: the Hub and the proxy in front of it are always on, both at the smallest size. Names and domains are
 # not set here: the names default in variables.tf and the domains come from the GitHub environment variables
 # HUB_DOMAIN and MAIL_DOMAIN (see deploy.yml).
+# Names made before the Microsoft naming convention. Taking legacy_names out renames, so deletes and remakes,
+# the Cosmos account, Key Vault, storage, Service Bus and Container Apps with their data (see variables.tf).
+legacy_names = true
+environment  = "prod"
 min_replicas = 1
 # Sized for a launch of 10 to 20 sticks. Raise to 0.5 vCPU and 1Gi before a big contest: the Hub used about 0.3 core
 # for 500 simulated sticks (ck-hub docs/capacity.md).
