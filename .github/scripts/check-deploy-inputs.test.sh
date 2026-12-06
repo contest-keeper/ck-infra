@@ -20,7 +20,9 @@ run ok   "production prerelease"      "${prod[@]}" IMAGE_TAG=1.0.0-rc.1
 run fail "production sha tag"         "${prod[@]}" IMAGE_TAG=sha-0123456789ab
 run fail "production develop tag"     "${prod[@]}" IMAGE_TAG=develop
 run fail "empty tag"                  ENVIRONMENT=develop IMAGE_TAG=
+# shellcheck disable=SC2016 # the hostile values are meant to stay literal
 run fail "command substitution"       ENVIRONMENT=develop 'IMAGE_TAG=$(id)'
+# shellcheck disable=SC2016
 run fail "backtick"                   ENVIRONMENT=develop 'IMAGE_TAG=`id`'
 run fail "quote and semicolon"        ENVIRONMENT=develop 'IMAGE_TAG=x"; echo pwned; "'
 run fail "space"                      ENVIRONMENT=develop 'IMAGE_TAG=a b'
