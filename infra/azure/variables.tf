@@ -122,7 +122,7 @@ variable "registry_password" {
 }
 
 variable "config_signing_key" {
-  description = "The secret key the Hub signs stick settings with (the Hub's CK_CONFIG_SIGNING_KEY): the base64 seed that `cargo run -p ck-crypto --example config_key` in ck-protocol prints. Keep it in the GitHub secret CK_CONFIG_SIGNING_KEY and never in git. Leave empty and the Hub cannot sign, so Forge can only make sticks for images that accept unsigned settings. Like the database password it is kept in the Terraform state (private, Azure AD only)."
+  description = "The secret key the Hub signs stick settings with (the Hub's CK_CONFIG_SIGNING_KEY): the base64 seed that `cargo run -p ck-crypto --example config_key` in ck-protocol prints. Keep it in the GitHub secret CK_CONFIG_SIGNING_KEY and never in git. Leave empty and the Hub cannot sign, so Forge can only make sticks for images that accept unsigned settings. It is written to the Key Vault with a write-only value, so the Terraform state never holds it (secrets.tf)."
   type        = string
   default     = ""
   sensitive   = true

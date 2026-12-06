@@ -81,6 +81,12 @@ resource "azurerm_storage_account" "downloads" {
     type = "SystemAssigned"
   }
 
+  blob_properties {
+    delete_retention_policy {
+      days = 7
+    }
+  }
+
   # A plan that would delete or replace the account (and the recordings in it) fails here.
   lifecycle {
     prevent_destroy = true
@@ -153,9 +159,9 @@ resource "azurerm_storage_management_policy" "recordings" {
 # ---------------------------------------------------------------- the Hub's identity
 
 # The Hub signs in to Azure as this identity: no key or password in the app. It is made before the app
-# because the app's secret refers to it. The roles are the least it needs. It has no role on the Key Vault:
-# the vault holds the Forge update signing key (ck-forge writes it with the deploy identity), and nothing the
-# Hub does reads it.
+# because the app's secret refers to it. The roles are the least it needs. It has no role on the Key Vault
+# itself (the vault also holds the Forge update signing key, which nothing the Hub does reads); instead, it
+# may read only its own secrets (secrets.tf), one role per secret.
 resource "azurerm_user_assigned_identity" "hub" {
   name                = "id-${local.base}"
   resource_group_name = data.azurerm_resource_group.this.name
@@ -187,6 +193,14 @@ resource "azurerm_role_assignment" "hub_recordings" {
 # New role assignments take a moment to apply, and the app reads the secret as it starts.
 resource "time_sleep" "hub_roles" {
   create_duration = "60s"
+  # Waits again when a secret role is made anew, so the Hub never starts before it may read its secrets.
+  triggers = {
+    secret_roles = join(",", concat(
+      azurerm_role_assignment.hub_config_signing_key[*].id,
+      azurerm_role_assignment.hub_ingress_secret[*].id,
+      azurerm_role_assignment.hub_mail_key[*].id,
+    ))
+  }
   depends_on = [
     azurerm_role_assignment.hub_delegator,
     azurerm_role_assignment.hub_downloads,
@@ -277,8 +291,9 @@ resource "azurerm_container_app" "hub" {
     for_each = var.config_signing_key != "" ? [1] : []
 
     content {
-      name  = "config-signing-key"
-      value = var.config_signing_key
+      name                = "config-signing-key"
+      key_vault_secret_id = azurerm_key_vault_secret.config_signing_key[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
     }
   }
 
@@ -287,8 +302,9 @@ resource "azurerm_container_app" "hub" {
     for_each = var.outage_queue ? [1] : []
 
     content {
-      name  = "ingress-secret"
-      value = random_password.ingress[0].result
+      name                = "ingress-secret"
+      key_vault_secret_id = azurerm_key_vault_secret.ingress[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
     }
   }
 
@@ -296,12 +312,15 @@ resource "azurerm_container_app" "hub" {
     for_each = local.mail ? [1] : []
 
     content {
-      name  = "mail-key"
-      value = azurerm_communication_service.mail[0].primary_key
+      name                = "mail-key"
+      key_vault_secret_id = azurerm_key_vault_secret.mail_key[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
     }
   }
 
-  # The image is private, so Azure signs in to ghcr.io with a token that can only read packages.
+  # The image is private, so Azure signs in to ghcr.io with a token that can only read packages. It is still a
+  # plain Container App secret (and so in the state): moving it to the Key Vault waits until a develop deploy
+  # shows that Container Apps pulls with a Key Vault reference.
   dynamic "secret" {
     for_each = var.registry_password != "" ? [1] : []
 
@@ -322,7 +341,8 @@ resource "azurerm_container_app" "hub" {
   }
 
   ingress {
-    external_enabled           = true
+    # Once the proxy serves the custom domain, keep the Hub reachable only inside the Container Apps environment.
+    external_enabled           = !var.ingress_serves_domain
     target_port                = 8088
     transport                  = "auto"
     allow_insecure_connections = false
