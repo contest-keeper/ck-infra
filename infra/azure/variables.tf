@@ -194,6 +194,17 @@ variable "image_publisher_subject" {
   }
 }
 
+variable "recordings_max_age_days" {
+  description = "A backstop for the Hub's own clean-up: blobs in the recordings container older than this many days (since last change) are deleted by storage itself. Set it above the longest retention an organizer can choose, or recordings the Hub still keeps are lost. 0 (the default) makes no rule."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.recordings_max_age_days >= 0 && var.recordings_max_age_days == floor(var.recordings_max_age_days)
+    error_message = "Use a whole number of days, or 0 for no rule."
+  }
+}
+
 variable "log_daily_quota_gb" {
   description = "The most the Hub's log workspace takes in per day, in GB. -1 is no limit. Past it, logs (the Key Vault audit events too) are dropped until the next day."
   type        = number
