@@ -92,23 +92,48 @@ resource "azurerm_storage_container" "recordings" {
 }
 
 # If the Hub cannot delete a recording (a bug, an outage past its retention), storage still does. Contestants'
-# screen recordings must not outlive the longest retention. Only when recordings_max_age_days is set.
+# screen recordings must not outlive the longest retention. Only when recordings_max_age_days or
+# downloads_max_age_days is set (Azure allows one management policy per storage account).
 resource "azurerm_storage_management_policy" "recordings" {
-  count              = var.recordings_max_age_days > 0 ? 1 : 0
+  count              = (var.recordings_max_age_days > 0 || var.downloads_max_age_days > 0) ? 1 : 0
   storage_account_id = azurerm_storage_account.downloads.id
 
-  rule {
-    name    = "recordings-max-age"
-    enabled = true
+  dynamic "rule" {
+    for_each = var.recordings_max_age_days > 0 ? [1] : []
 
-    filters {
-      prefix_match = ["${azurerm_storage_container.recordings.name}/"]
-      blob_types   = ["blockBlob"]
+    content {
+      name    = "recordings-max-age"
+      enabled = true
+
+      filters {
+        prefix_match = ["${azurerm_storage_container.recordings.name}/"]
+        blob_types   = ["blockBlob"]
+      }
+
+      actions {
+        base_blob {
+          delete_after_days_since_modification_greater_than = var.recordings_max_age_days
+        }
+      }
     }
+  }
 
-    actions {
-      base_blob {
-        delete_after_days_since_modification_greater_than = var.recordings_max_age_days
+  dynamic "rule" {
+    for_each = var.downloads_max_age_days > 0 ? [1] : []
+
+    content {
+      name    = "downloads-max-age"
+      enabled = true
+
+      filters {
+        prefix_match = ["${azurerm_storage_container.downloads.name}/"]
+        blob_types   = ["blockBlob"]
+      }
+
+      actions {
+        base_blob {
+          delete_after_days_since_modification_greater_than = var.downloads_max_age_days
+        }
       }
     }
   }

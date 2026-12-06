@@ -75,6 +75,17 @@ jobs:
           az storage blob upload-batch --account-name "$DOWNLOADS" --auth-mode login \
             --destination downloads --destination-path "${FOLDER}" \
             --source files --overwrite --only-show-errors
+          if [ "$ENVIRONMENT" = "develop" ]; then
+            az storage blob list --account-name "$DOWNLOADS" --auth-mode login \
+              --container-name downloads --prefix "${FOLDER}/" --query "[].name" -o tsv > existing.txt
+            while IFS= read -r name; do
+              rel="${name#"${FOLDER}/"}"
+              if [ ! -f "files/${rel}" ]; then
+                az storage blob delete --account-name "$DOWNLOADS" --auth-mode login \
+                  --container-name downloads --name "$name" --only-show-errors
+              fi
+            done < existing.txt
+          fi
       - name: Publish the version on the site
         run: |
           jq -n --arg version "$VERSION" '{version: $version}' > latest.json
