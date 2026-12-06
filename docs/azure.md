@@ -13,7 +13,7 @@ What each one contains:
 |---|---|
 | Container App + environment | Runs the Hub image. Azure gives it an `https://....azurecontainerapps.io` address with its own certificate. One copy at most: the Hub counts login lockouts in memory. |
 | Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
-| Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity). The Hub has no role on it. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
+| Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity) and the secrets of the Hub and the proxy: the settings signing key, the proxy's secret and the mail key ([`secrets.tf`](../infra/azure/secrets.tf)). Terraform writes those with write-only values, so its state never holds them. The Hub has no role on the vault: it may read only its own three secrets, and the proxy only its own one. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
 | Log Analytics workspace | The Hub's logs (30 days). |
 
 Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier),
@@ -199,8 +199,9 @@ What a deploy then does, in order: makes the Email Communication Service, the se
 Service; makes the four records Azure asks for in Cloudflare (an ownership TXT, an SPF TXT and two DKIM CNAMEs);
 waits a minute; starts the four verifications with `az rest` and waits, at most ten minutes, until all are
 `Verified`; links the domain to the Communication Service; and gives the Container App the endpoint, the sender and
-the access key. The key is a Container App secret and reaches the Hub only as the environment variable
-`CK_ACS_KEY`. It is also in the Terraform state, which is private.
+the access key. The key is a Key Vault secret (`mail-key`) that the Container App reads with the Hub's identity, and
+reaches the Hub only as the environment variable `CK_ACS_KEY`. Azure reports it on the Communication Service itself,
+so it is also in the Terraform state, which is private.
 
 To look at a verification by hand:
 
