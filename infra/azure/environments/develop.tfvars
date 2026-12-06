@@ -14,3 +14,5 @@ ingress_serves_domain = true
 monthly_budget = 5
 # The legal pages the Hub links to.
 legal_url = "https://dev.contestkeeper.com/legal"
+# Caps what a crash loop or a request flood can cost in logs (the default is no cap). Past it, logs are dropped for the day.
+log_daily_quota_gb = 0.15
