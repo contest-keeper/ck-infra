@@ -11,7 +11,7 @@ fi
 
 if [ "${ENVIRONMENT:-}" = production ]; then
   # A mutable or unreleased tag (sha-..., develop, latest) must not reach production.
-  if ! [[ "$IMAGE_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+  if ! [[ "$IMAGE_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
     echo "production runs a released version such as 0.2.0, not '${IMAGE_TAG}'" >&2; exit 1
   fi
   # Without the key Terraform removes it from the Hub, and the Hub then cannot sign stick settings.

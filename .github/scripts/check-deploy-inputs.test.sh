@@ -17,6 +17,7 @@ prod=(ENVIRONMENT=production HAS_SIGNING_KEY=true TF_VAR_custom_domain=hub.examp
 run ok   "develop sha tag"            ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab
 run ok   "production release"         "${prod[@]}" IMAGE_TAG=0.2.0
 run ok   "production prerelease"      "${prod[@]}" IMAGE_TAG=1.0.0-rc.1
+run ok   "production prerelease dash" "${prod[@]}" IMAGE_TAG=1.0.0-rc-1
 run fail "production sha tag"         "${prod[@]}" IMAGE_TAG=sha-0123456789ab
 run fail "production develop tag"     "${prod[@]}" IMAGE_TAG=develop
 run fail "empty tag"                  ENVIRONMENT=develop IMAGE_TAG=
