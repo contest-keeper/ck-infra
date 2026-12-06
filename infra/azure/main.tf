@@ -91,6 +91,29 @@ resource "azurerm_storage_container" "recordings" {
   container_access_type = "private"
 }
 
+# If the Hub cannot delete a recording (a bug, an outage past its retention), storage still does. Contestants'
+# screen recordings must not outlive the longest retention. Only when recordings_max_age_days is set.
+resource "azurerm_storage_management_policy" "recordings" {
+  count              = var.recordings_max_age_days > 0 ? 1 : 0
+  storage_account_id = azurerm_storage_account.downloads.id
+
+  rule {
+    name    = "recordings-max-age"
+    enabled = true
+
+    filters {
+      prefix_match = ["${azurerm_storage_container.recordings.name}/"]
+      blob_types   = ["blockBlob"]
+    }
+
+    actions {
+      base_blob {
+        delete_after_days_since_modification_greater_than = var.recordings_max_age_days
+      }
+    }
+  }
+}
+
 # ---------------------------------------------------------------- the Hub's identity
 
 # The Hub signs in to Azure as this identity: no key or password in the app. It is made before the app

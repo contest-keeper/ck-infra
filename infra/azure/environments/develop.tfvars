@@ -14,3 +14,5 @@ ingress_serves_domain = true
 monthly_budget = 5
 # The legal pages the Hub links to.
 legal_url = "https://dev.contestkeeper.com/legal"
+# Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
+mail_dmarc_policy = "quarantine"
