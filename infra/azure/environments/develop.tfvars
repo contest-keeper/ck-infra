@@ -20,3 +20,5 @@ downloads_max_age_days = 7
 legal_url = "https://dev.contestkeeper.com/legal"
 # Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
 mail_dmarc_policy = "quarantine"
+# Caps what a crash loop or a request flood can cost in logs (the default is no cap). Past it, logs are dropped for the day.
+log_daily_quota_gb = 0.15

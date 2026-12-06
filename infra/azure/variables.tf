@@ -238,6 +238,28 @@ variable "downloads_max_age_days" {
   }
 }
 
+variable "alert_email" {
+  description = "An address that Azure mails when something looks wrong: the Hub or the proxy restarts or answers 5xx, the queue holds dead letters or a backlog, Cosmos DB throttles (429), or storage sends out a lot of data. Empty (the default) makes no alerts. Not a secret."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.alert_email))
+    error_message = "Use one mailbox address, such as ops@contestkeeper.com."
+  }
+}
+
+variable "alert_egress_gb_per_hour" {
+  description = "Storage alert: GB sent out of the downloads account in one hour. A download flood costs money by the GB, and the budget only warns a day later. Used only with alert_email."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.alert_egress_gb_per_hour > 0
+    error_message = "Use a number above 0."
+  }
+}
+
 variable "log_daily_quota_gb" {
   description = "The most the Hub's log workspace takes in per day, in GB. -1 is no limit. Past it, logs (the Key Vault audit events too) are dropped until the next day."
   type        = number
