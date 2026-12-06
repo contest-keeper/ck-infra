@@ -65,15 +65,20 @@ resource "azurerm_storage_account" "downloads" {
   shared_access_key_enabled = false
   tags                      = merge(var.tags, { component = "downloads" })
 
+  # A deleted or overwritten recording or installer can be brought back for two weeks. Soft delete is free apart
+  # from the space the old copies use.
+  blob_properties {
+    delete_retention_policy {
+      days = 14
+    }
+    container_delete_retention_policy {
+      days = 14
+    }
+  }
+
   # Sonar S6378: a managed identity of its own. It is free and nothing uses it yet.
   identity {
     type = "SystemAssigned"
-  }
-
-  blob_properties {
-    delete_retention_policy {
-      days = 7
-    }
   }
 
   # A plan that would delete or replace the account (and the recordings in it) fails here.
