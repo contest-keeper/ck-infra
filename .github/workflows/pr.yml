@@ -51,3 +51,6 @@ jobs:
         working-directory: infra/website
       - run: terraform validate
         working-directory: infra/website
+      - name: Test the Worker (providers are mocked, nothing leaves the runner)
+        run: terraform test
+        working-directory: infra/website
