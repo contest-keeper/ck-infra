@@ -67,6 +67,8 @@ jobs:
       cancel-in-progress: false
     env:
       ENVIRONMENT: ${{ inputs.environment }}
+      # Reaches the shell only through the environment, never expanded into a script.
+      IMAGE_TAG: ${{ inputs.image_tag }}
       INFRA_REF: ${{ inputs.infra_ref }}
       ARM_USE_OIDC: "true"
       ARM_USE_AZUREAD: "true"
@@ -103,21 +105,17 @@ jobs:
           if [ "$ENVIRONMENT" = production ] && [ "$INFRA_REF" != main ]; then
             echo "production deploys only run the Terraform on main" >&2; exit 1
           fi
-          # Without the key Terraform removes it from the Hub, and the Hub then cannot sign stick settings.
-          if [ "$ENVIRONMENT" = production ] && [ "$HAS_SIGNING_KEY" != true ]; then
-            echo "production needs the config_signing_key secret: the caller must pass it" >&2; exit 1
-          fi
-          # ck-hub and ck-infra both deploy production. Where one of them lacks a variable, its deploy would
-          # remove the domain, the mail or their DNS records.
-          if [ "$ENVIRONMENT" = production ] && { [ -z "$TF_VAR_custom_domain" ] || [ -z "$TF_VAR_mail_domain" ] || [ -z "$TF_VAR_cloudflare_zone_id" ]; }; then
-            echo "production needs the variables HUB_DOMAIN, MAIL_DOMAIN and CLOUDFLARE_ZONE_ID in the calling repository" >&2; exit 1
-          fi
         working-directory: .
       # The Terraform lives here, whichever repository called this workflow.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: contest-keeper/ck-infra
           ref: ${{ inputs.infra_ref }}
+      # infra_ref is checked above (develop or main), so this script is the reviewed one. It stops a tag that is
+      # not a plain tag, and a production deploy that is not a release or lacks its key and variables.
+      - name: Check the image tag and the production inputs
+        run: bash .github/scripts/check-deploy-inputs.sh
+        working-directory: .
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
@@ -167,7 +165,7 @@ jobs:
         run: |
           terraform output -json > "$RUNNER_TEMP/tf-outputs.json"
           {
-            echo "### Keeper Hub (${ENVIRONMENT}) ${{ inputs.image_tag }}"
+            echo "### Keeper Hub (${ENVIRONMENT}) ${IMAGE_TAG}"
             echo
             echo "Address: $(jq -r '.hub_url.value' "$RUNNER_TEMP/tf-outputs.json")"
             echo "Container app: $(jq -r '.container_app.value' "$RUNNER_TEMP/tf-outputs.json")"
