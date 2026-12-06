@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the patterns are literal text of bootstrap.sh
 # Static checks of infra/azure/bootstrap.sh (it cannot run without an Azure subscription). Run from the repository root.
 set -uo pipefail
 f=infra/azure/bootstrap.sh
