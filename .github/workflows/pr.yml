@@ -25,6 +25,8 @@ jobs:
           terraform_version: 1.17.2
           terraform_wrapper: false
       # Fail fast on formatting before restoring or saving the provider plugin cache.
+      - name: Test the deploy input checks
+        run: bash .github/scripts/check-deploy-inputs.test.sh
       - run: terraform fmt -check -recursive
         working-directory: infra
       - name: Set Terraform plugin cache directory
