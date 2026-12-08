@@ -277,7 +277,7 @@ them together. `tests/retention.tftest.hcl` guards the two that a realistic edit
 | Cosmos DB | Everything the Hub stores: contests, events, handles | Terraform sets no expiry: the Hub deletes by the retention an organiser sets (up to 365 days). |
 | Cosmos DB backup | Continuous backup | 7 days of history, then it is gone (`backup.tftest.hcl`). |
 | Recordings container | Screen recordings and snapshots | Until the Hub deletes them. Storage has a backstop rule only when `recordings_max_age_days` is set: not in production, 3 days in develop. In production it must stay unset or at least 365, or storage deletes recordings the Hub still keeps. |
-| Downloads storage, soft delete | A deleted or replaced blob, and a deleted container | 14 days, in both environments today. Do not lower it in production: it is the way back from a mistaken or malicious delete. |
+| Downloads storage, soft delete | A deleted or replaced blob, and a deleted container | `soft_delete_days`: 14 days in production (the default), 1 day in develop. Do not lower it in production: it is the way back from a mistaken or malicious delete. |
 | Service Bus queue `reports` | What sticks sent while the Hub could not take it | 14 days, then the message is dead-lettered (an alert fires, when `alert_email` is set). Dead letters have no expiry: someone has to read and delete them. |
 | Log Analytics | The Hub's and the proxy's console logs, Key Vault audit events | 30 days. A daily cap (`log_daily_quota_gb`) drops logs past it. |
 | Key Vault | Deleted secrets and keys | 30 days, then purged; purge protection is on, so nobody can purge sooner. |
