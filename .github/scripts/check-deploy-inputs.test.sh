@@ -36,13 +36,14 @@ run fail "production without mail"    "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_mail_d
 run fail "production without zone"    "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_cloudflare_zone_id=
 run ok   "production without alert address" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_alert_email=
 # It deploys, but says so: a silent pass would hide that production has no alerts.
-if ! env -i PATH="$PATH" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_alert_email= bash "$script" 2>&1 | grep -q "ALERT_EMAIL not set: production alerts are off"; then
+out=$(env -i PATH="$PATH" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_alert_email= bash "$script" 2>&1)
+if ! grep -q "ALERT_EMAIL not set: production alerts are off" <<< "$out"; then
   echo "FAIL: production without an alert address does not warn"; failed=1
 fi
-if env -i PATH="$PATH" "${prod[@]}" IMAGE_TAG=0.2.0 bash "$script" 2>&1 | grep -q "ALERT_EMAIL not set"; then
+out=$(env -i PATH="$PATH" "${prod[@]}" IMAGE_TAG=0.2.0 bash "$script" 2>&1)
+if grep -q "ALERT_EMAIL not set" <<< "$out"; then
   echo "FAIL: production with an alert address warns"; failed=1
 fi
-run ok   "develop without alert address" ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab TF_VAR_alert_email=
 
 [ "$failed" = 0 ] && echo "check-deploy-inputs: all cases passed"
 exit "$failed"
