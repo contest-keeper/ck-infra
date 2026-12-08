@@ -255,6 +255,17 @@ variable "downloads_max_age_days" {
   }
 }
 
+variable "soft_delete_days" {
+  description = "How many days a deleted or overwritten blob, and a deleted container, in the downloads storage account can still be restored. Production keeps the default of 14: recordings are evidence. Develop sets 1, because every replaced image and installer there is paid for until the soft delete ends."
+  type        = number
+  default     = 14
+
+  validation {
+    condition     = var.soft_delete_days >= 1 && var.soft_delete_days <= 365 && var.soft_delete_days == floor(var.soft_delete_days)
+    error_message = "Use a whole number of days from 1 to 365: Azure keeps at least one day of soft delete here."
+  }
+}
+
 variable "alert_email" {
   description = "An address that Azure mails when something looks wrong: the Hub or the proxy restarts or answers 5xx, the queue holds dead letters or a backlog, Cosmos DB throttles (429), or storage sends out a lot of data. Empty (the default) makes no alerts. Not a secret."
   type        = string

@@ -20,6 +20,8 @@ monthly_budget = 5
 recordings_max_age_days = 3
 # Delete old dev installers and images after 7 days.
 downloads_max_age_days = 7
+# Deleted and replaced images and installers stay restorable for one day, not two weeks: develop pays for them.
+soft_delete_days = 1
 # The legal pages the Hub links to.
 legal_url = "https://dev.contestkeeper.com/legal"
 # Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
