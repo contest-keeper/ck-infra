@@ -26,15 +26,15 @@ variables {
 
 # An organiser may keep recordings up to 365 days. A storage rule that deletes sooner removes recordings the Hub still
 # lists. Production sets no rule at all (0), or one at least a year long. This reads production.tfvars as text
-# (terraform test cannot load a var file); block comments are cut out first, and only a plain number on its own line counts, anything else fails.
+# (terraform test cannot load a var file); a block comment anywhere in the file fails the test (it cannot be read reliably as text), and only a plain number on its own line counts.
 run "production_storage_never_deletes_recordings_before_the_longest_retention" {
   command = plan
   variables {
-    recordings_max_age_days = can(regex("(?m)^recordings_max_age_days", replace(file("environments/production.tfvars"), "/(?s)[/][*].*?[*][/]/", ""))) ? tonumber(regex("(?m)^recordings_max_age_days\\s*=\\s*(\\d+)[ \\t\\r]*(#.*)?$", replace(file("environments/production.tfvars"), "/(?s)[/][*].*?[*][/]/", ""))[0]) : 0
+    recordings_max_age_days = can(regex("[/][*]", file("environments/production.tfvars"))) ? 1 : can(regex("(?m)^recordings_max_age_days", file("environments/production.tfvars"))) ? tonumber(regex("(?m)^recordings_max_age_days\\s*=\\s*(\\d+)[ \\t\\r]*(#.*)?$", file("environments/production.tfvars"))[0]) : 0
   }
   assert {
     condition     = var.recordings_max_age_days == 0 || var.recordings_max_age_days >= 365
-    error_message = "production.tfvars: recordings_max_age_days must be unset or at least 365, or storage deletes recordings the Hub still keeps (an organiser may keep them 365 days)."
+    error_message = "production.tfvars: recordings_max_age_days must be unset or at least 365 (and the file must hold no block comment), or storage deletes recordings the Hub still keeps (an organiser may keep them 365 days)."
   }
 }
 
