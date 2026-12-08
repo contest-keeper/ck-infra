@@ -32,7 +32,8 @@ fi
 if ! grep -q 'azurerm_key_vault_key\.org_data_kek\.resource_versionless_id' <<< "$scopes"; then
   echo "FAIL: the Hub has no role on org-data-kek (test is broken or the Hub cannot unwrap its data keys)"; failed=1
 fi
-if ! grep -A3 'resource "azurerm_role_assignment" "hub_org_data_kek"' "$tf"/secrets.tf | grep -q 'scope.*org_data_kek.resource_versionless_id'; then
+kek_block=$(grep -A3 'resource "azurerm_role_assignment" "hub_org_data_kek"' "$tf"/secrets.tf)
+if ! grep -q 'scope.*org_data_kek.resource_versionless_id' <<< "$kek_block"; then
   echo "FAIL: hub_org_data_kek is not scoped to the key"; failed=1
 fi
 # The check must see the Hub's other roles, or it proves nothing.
