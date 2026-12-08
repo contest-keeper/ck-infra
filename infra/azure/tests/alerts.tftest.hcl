@@ -95,3 +95,30 @@ run "a_zero_egress_limit_is_refused" {
   }
   expect_failures = [var.alert_egress_gb_per_hour]
 }
+
+# Production's shape (proxy and queue on, address set) must make every alert in alerts.tf. A new alert that is
+# left out here would be off in production without anyone noticing.
+run "production_with_an_address_makes_every_alert" {
+  command = plan
+  variables {
+    alert_email           = "ops@example.org"
+    outage_queue          = true
+    ingress_serves_domain = true
+    environment           = "prod"
+    min_replicas          = 1
+    ingress_min_replicas  = 1
+  }
+  assert {
+    condition     = length(azurerm_monitor_action_group.alerts) == 1 && length(azurerm_monitor_metric_alert.errors) == 2
+    error_message = "Production needs the action group and the 5xx alerts of the Hub and the proxy."
+  }
+  assert {
+    condition = alltrue([
+      length(azurerm_monitor_metric_alert.dead_letters) == 1,
+      length(azurerm_monitor_metric_alert.backlog) == 1,
+      length(azurerm_monitor_metric_alert.cosmos_throttled) == 1,
+      length(azurerm_monitor_metric_alert.egress) == 1,
+    ])
+    error_message = "Production needs the dead-letter, backlog, Cosmos 429 and egress alerts."
+  }
+}
