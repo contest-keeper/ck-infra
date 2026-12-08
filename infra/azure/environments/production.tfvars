@@ -5,6 +5,8 @@
 # the Cosmos account, Key Vault, storage, Service Bus and Container Apps with their data (see variables.tf).
 legacy_names = true
 environment  = "prod"
+# D6: production never sleeps. min_replicas and ingress_min_replicas stay at 1, so nobody lowers them to save
+# money (about 11-13 USD a month is accepted, budget 15). tests/production_never_sleeps.tftest.hcl fails if one is below 1.
 min_replicas = 1
 # Sized for a launch of 10 to 20 sticks. Raise to 0.5 vCPU and 1Gi before a big contest: the Hub used about 0.3 core
 # for 500 simulated sticks (ck-hub docs/capacity.md).
