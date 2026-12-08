@@ -11,6 +11,12 @@ locals {
     { hub = azurerm_container_app.hub },
     var.outage_queue ? { proxy = azurerm_container_app.ingress[0] } : {},
   ) : {}
+
+  # Apps whose minimum is 1 must always run; an app that may sleep has zero replicas by design.
+  always_on_apps = {
+    for k, v in local.watched_apps : k => v
+    if(k == "hub" ? var.min_replicas : var.ingress_min_replicas) >= 1
+  }
 }
 
 resource "azurerm_monitor_action_group" "alerts" {
@@ -49,6 +55,61 @@ resource "azurerm_monitor_metric_alert" "errors" {
       name     = "statusCodeCategory"
       operator = "Include"
       values   = ["5xx"]
+    }
+  }
+
+  action {
+    action_group_id = azurerm_monitor_action_group.alerts[0].id
+  }
+}
+
+resource "azurerm_monitor_metric_alert" "no_replica" {
+  for_each            = local.always_on_apps
+  name                = "replicas-${each.key}-${local.base}"
+  resource_group_name = data.azurerm_resource_group.this.name
+  scopes              = [each.value.id]
+  description         = "The ${each.key} has had no running replica for 5 minutes, though it is set to never sleep."
+  severity            = 1
+  frequency           = "PT1M"
+  window_size         = "PT5M"
+  tags                = var.tags
+
+  criteria {
+    metric_namespace = "Microsoft.App/containerApps"
+    metric_name      = "Replicas"
+    aggregation      = "Maximum"
+    operator         = "LessThan"
+    threshold        = 1
+  }
+
+  action {
+    action_group_id = azurerm_monitor_action_group.alerts[0].id
+  }
+}
+
+# The proxy answers 502 itself when the Hub cannot be reached (ingress.rs). The Hub's own 5xx alert never sees these.
+resource "azurerm_monitor_metric_alert" "proxy_502" {
+  count               = local.alerts && var.outage_queue ? 1 : 0
+  name                = "proxy-502-${local.base}"
+  resource_group_name = data.azurerm_resource_group.this.name
+  scopes              = [azurerm_container_app.ingress[0].id]
+  description         = "The proxy answered more than 5 requests with 502 in 5 minutes: it cannot reach the Hub."
+  severity            = 1
+  frequency           = "PT1M"
+  window_size         = "PT5M"
+  tags                = var.tags
+
+  criteria {
+    metric_namespace = "Microsoft.App/containerApps"
+    metric_name      = "Requests"
+    aggregation      = "Total"
+    operator         = "GreaterThan"
+    threshold        = 5
+
+    dimension {
+      name     = "statusCode"
+      operator = "Include"
+      values   = ["502"]
     }
   }
 
