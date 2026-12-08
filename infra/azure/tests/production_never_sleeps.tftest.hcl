@@ -1,8 +1,9 @@
 # Decision D6 (2026-12-08): production never sleeps. The Hub and the proxy stay at one replica, always on, and
 # the 11-13 USD a month that costs is accepted (monthly_budget = 15). A replica that has to wake can miss the 5 s a
 # stick waits, so what the stick sent is lost, and a Hub that sleeps resets lockouts and pairings.
-# This reads environments/production.tfvars as text, because terraform test cannot load a var file. It fails when
-# either value is set below 1 or is no longer set there at all.
+# This reads environments/production.tfvars as text, because terraform test cannot load a var file. Block comments
+# are cut out first (line comments never match the anchored pattern). It fails when either value is set below 1, is
+# no longer set there, or is only set inside a comment.
 mock_provider "azurerm" {
   mock_data "azurerm_client_config" {
     defaults = {
@@ -29,8 +30,8 @@ variables {
 run "production_hub_and_proxy_never_sleep" {
   command = plan
   variables {
-    min_replicas         = tonumber(regex("(?m)^min_replicas\\s*=\\s*(\\d+)", file("environments/production.tfvars"))[0])
-    ingress_min_replicas = tonumber(regex("(?m)^ingress_min_replicas\\s*=\\s*(\\d+)", file("environments/production.tfvars"))[0])
+    min_replicas         = tonumber(regex("(?m)^min_replicas\\s*=\\s*(\\d+)", replace(file("environments/production.tfvars"), "/(?s)[/][*].*?[*][/]/", ""))[0])
+    ingress_min_replicas = tonumber(regex("(?m)^ingress_min_replicas\\s*=\\s*(\\d+)", replace(file("environments/production.tfvars"), "/(?s)[/][*].*?[*][/]/", ""))[0])
   }
   assert {
     condition     = var.min_replicas >= 1
