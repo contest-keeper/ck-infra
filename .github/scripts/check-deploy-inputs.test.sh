@@ -12,7 +12,8 @@ run() {
 }
 
 prod=(ENVIRONMENT=production HAS_SIGNING_KEY=true TF_VAR_custom_domain=hub.example.org
-  TF_VAR_mail_domain=mail.example.org TF_VAR_cloudflare_zone_id=0123456789abcdef0123456789abcdef)
+  TF_VAR_mail_domain=mail.example.org TF_VAR_cloudflare_zone_id=0123456789abcdef0123456789abcdef
+  TF_VAR_alert_email=ops@example.org)
 
 run ok   "develop sha tag"            ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab
 run ok   "production release"         "${prod[@]}" IMAGE_TAG=0.2.0
@@ -33,6 +34,8 @@ run fail "production without key"     "${prod[@]}" IMAGE_TAG=0.2.0 HAS_SIGNING_K
 run fail "production without domain"  "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_custom_domain=
 run fail "production without mail"    "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_mail_domain=
 run fail "production without zone"    "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_cloudflare_zone_id=
+run fail "production without alert address" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_alert_email=
+run ok   "develop without alert address" ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab TF_VAR_alert_email=
 
 [ "$failed" = 0 ] && echo "check-deploy-inputs: all cases passed"
 exit "$failed"

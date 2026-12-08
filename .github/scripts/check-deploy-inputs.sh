@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guards of deploy.yml that need only environment variables. Fails closed before any Azure sign-in.
 # Inputs (all from `env:`, never expanded into the script): ENVIRONMENT, IMAGE_TAG, HAS_SIGNING_KEY,
-# TF_VAR_custom_domain, TF_VAR_mail_domain, TF_VAR_cloudflare_zone_id.
+# TF_VAR_custom_domain, TF_VAR_mail_domain, TF_VAR_cloudflare_zone_id, TF_VAR_alert_email.
 set -euo pipefail
 
 # The tag goes into the image name and into the job summary: only characters a tag can have.
@@ -22,5 +22,9 @@ if [ "${ENVIRONMENT:-}" = production ]; then
   # remove the domain, the mail or their DNS records.
   if [ -z "${TF_VAR_custom_domain:-}" ] || [ -z "${TF_VAR_mail_domain:-}" ] || [ -z "${TF_VAR_cloudflare_zone_id:-}" ]; then
     echo "production needs the variables HUB_DOMAIN, MAIL_DOMAIN and CLOUDFLARE_ZONE_ID in the calling repository" >&2; exit 1
+  fi
+  # Without an address Terraform makes no alerts (alerts.tf), and a down production Hub then mails nobody.
+  if [ -z "${TF_VAR_alert_email:-}" ]; then
+    echo "production needs the variable ALERT_EMAIL in the calling repository: without it there are no alerts" >&2; exit 1
   fi
 fi
