@@ -79,14 +79,14 @@ resource "azurerm_storage_account" "downloads" {
   shared_access_key_enabled = false
   tags                      = merge(var.tags, { component = "downloads" })
 
-  # A deleted or overwritten recording or installer can be brought back for two weeks. Soft delete is free apart
-  # from the space the old copies use.
+  # A deleted or overwritten recording or installer can be brought back for soft_delete_days (two weeks by default;
+  # develop sets 1). Soft delete is free apart from the space the old copies use.
   blob_properties {
     delete_retention_policy {
-      days = 14
+      days = var.soft_delete_days
     }
     container_delete_retention_policy {
-      days = 14
+      days = var.soft_delete_days
     }
   }
 
