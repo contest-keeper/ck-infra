@@ -59,6 +59,13 @@ resource "azurerm_role_assignment" "deployer_secrets" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
+# Making the org-data-kek key (secrets.tf) needs a key role as well: Secrets Officer covers secrets only.
+resource "azurerm_role_assignment" "deployer_keys" {
+  scope                = azurerm_key_vault.this.id
+  role_definition_name = "Key Vault Crypto Officer"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
 # ---------------------------------------------------------------- downloads
 
 # Installers live in a private container. The Hub sends visitors to a link that works for a few

@@ -5,7 +5,7 @@
 # A new role takes a moment to apply: on a first deploy the deploy identity could not write the secrets yet.
 resource "time_sleep" "vault_writer" {
   create_duration = "60s"
-  depends_on      = [azurerm_role_assignment.deployer_secrets]
+  depends_on      = [azurerm_role_assignment.deployer_secrets, azurerm_role_assignment.deployer_keys]
 }
 
 locals {
@@ -102,4 +102,31 @@ resource "azurerm_role_assignment" "ingress_secret" {
   scope                = azurerm_key_vault_secret.ingress[0].resource_versionless_id
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.ingress[0].principal_id
+}
+
+# org-data-kek wraps the private key of each organisation's data (recordings, screenshots, alert pictures) and the
+# stick secrets, so a copy of the database alone reads none of them. It can only wrap and unwrap: the Hub never
+# needs the key material, and Key Vault never hands it out. Losing the key loses every key it wrapped, so a plan
+# that would delete or replace it fails here (the vault has purge protection as well).
+resource "azurerm_key_vault_key" "org_data_kek" {
+  name         = "org-data-kek"
+  key_vault_id = azurerm_key_vault.this.id
+  key_type     = "RSA"
+  key_size     = 3072
+  key_opts     = ["wrapKey", "unwrapKey"]
+  tags         = var.tags
+
+  depends_on = [time_sleep.vault_writer]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The Hub may use this key and no other thing in the vault: a role on the key alone, like its roles on its own
+# secrets (check-hub-roles.test.sh guards it). Key Vault Crypto User cannot create, delete or export a key.
+resource "azurerm_role_assignment" "hub_org_data_kek" {
+  scope                = azurerm_key_vault_key.org_data_kek.resource_versionless_id
+  role_definition_name = "Key Vault Crypto User"
+  principal_id         = azurerm_user_assigned_identity.hub.principal_id
 }

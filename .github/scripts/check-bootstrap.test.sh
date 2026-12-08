@@ -28,5 +28,11 @@ clean_line=$(grep -n 'az role assignment delete --ids "$old"' "$f" | tail -1 | c
 [ "$lock_line" -gt "$clean_line" ] || fail "the lock is made before the old state role clean-up"
 grep -q 'az lock delete --name keep-state' "$f" || fail "the clean-up does not take the lock off first"
 
+# Terraform gives the Hub Crypto User on org-data-kek and the deployer Crypto Officer to make it (secrets.tf, main.tf).
+# The deploy identity may hand out only the roles listed in bootstrap.sh: a missing one stops the apply.
+for role in "Key Vault Crypto Officer" "Key Vault Crypto User"; do
+  grep -q "\"$role\"" "$f" || fail "bootstrap.sh does not let the deploy identity hand out $role"
+done
+
 [ "$failed" = 0 ] && echo "check-bootstrap: ok"
 exit "$failed"
