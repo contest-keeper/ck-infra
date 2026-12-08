@@ -20,6 +20,13 @@ if [ -z "$used" ]; then
 fi
 
 failed=0
+# A role given by a variable or a local cannot be read here, and would be skipped without a word: refuse it.
+all_lines=$(cat "$tf"/*.tf | grep -cE '^[[:space:]]*role_definition_name[[:space:]]*=')
+literal_lines=$(cat "$tf"/*.tf | grep -cE '^[[:space:]]*role_definition_name[[:space:]]*=[[:space:]]*"[^"]+"[[:space:]]*$')
+if [ "$all_lines" != "$literal_lines" ]; then
+  echo "FAIL: a role_definition_name in $tf is not a plain quoted name: this check cannot read it. Write the name out." >&2
+  failed=1
+fi
 while IFS= read -r role; do
   if ! grep -qxF "$role" <<< "$listed"; then
     echo "FAIL: Terraform assigns the role \"$role\", which is not in the assignable roles of $bootstrap." >&2

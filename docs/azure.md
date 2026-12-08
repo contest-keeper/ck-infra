@@ -30,7 +30,7 @@ Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per s
 
 The version is never typed by hand. Rolling back is running **Deploy to Azure** with an older version.
 
-**When a change needs the bootstrap.** The deploy identity may hand out only the roles listed in `infra/azure/bootstrap.sh`, and a change to that script takes effect only when a person with Azure rights runs it again for each environment. A Terraform role assignment for a role that is not in the list fails the apply with a 403. Two checks guard this on every pull request: `check-bootstrap-roles.sh` fails when Terraform assigns a role that `bootstrap.sh` does not list, and a pull request that changes `bootstrap.sh` gets the label `needs-bootstrap`. Run `bootstrap.sh` for develop and production, then merge it, never the other way round.
+**When a change needs the bootstrap.** The deploy identity may hand out only the roles listed in `infra/azure/bootstrap.sh`, and a change to that script takes effect only when a person with Azure rights runs it again for each environment. A Terraform role assignment for a role that is not in the list fails the apply with a 403. Two checks guard this on every pull request: `check-bootstrap-roles.sh` fails when Terraform assigns a role that `bootstrap.sh` does not list, and a pull request that changes `bootstrap.sh` gets the label `needs-bootstrap`. Run `bootstrap.sh` for develop and production, then merge it, never the other way round. To drop a role, do it in two pull requests: first remove the Terraform assignment and let it deploy, then remove the role from `bootstrap.sh`; the other order leaves the deploy identity unable to delete the assignment.
 
 ## One-time setup
 

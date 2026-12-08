@@ -13,6 +13,15 @@ printf 'resource "azurerm_role_assignment" "x" {\n  role_definition_name = "Owne
 if bash "$script" "$tmp" infra/azure/bootstrap.sh > /dev/null 2>&1; then
   echo "FAIL: an unlisted role (Owner) was not caught"; failed=1
 fi
+# A role given by a local is not readable, so it must fail too.
+printf 'resource "azurerm_role_assignment" "y" {
+  role_definition_name = local.extra_role
+}
+' > "$tmp/zz_extra.tf"
+if bash "$script" "$tmp" infra/azure/bootstrap.sh > /dev/null 2>&1; then
+  echo "FAIL: a role given by a local was skipped"; failed=1
+fi
+rm "$tmp/zz_extra.tf"
 # A bootstrap.sh without the list must fail, not pass.
 printf '#!/usr/bin/env bash\n' > "$tmp/bootstrap.sh"
 if bash "$script" infra/azure "$tmp/bootstrap.sh" > /dev/null 2>&1; then

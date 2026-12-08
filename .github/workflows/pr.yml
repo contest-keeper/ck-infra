@@ -31,9 +31,10 @@ jobs:
         run: |
           files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
           if grep -qxF 'infra/azure/bootstrap.sh' <<< "$files"; then
-            gh label create needs-bootstrap --repo "$REPO" --color d93f0b               --description "bootstrap.sh changed: run it before merging" 2> /dev/null || true
-            gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label needs-bootstrap
+            # The warning comes first: a read-only token (a fork) cannot label, and the log must still say it.
             echo "::warning::bootstrap.sh changed: run it for develop and production before merging this PR (label needs-bootstrap)"
+            gh label create needs-bootstrap --repo "$REPO" --color d93f0b               --description "bootstrap.sh changed: run it before merging" 2> /dev/null || true
+            gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label needs-bootstrap || echo "::warning::could not add the label needs-bootstrap"
           else
             gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label needs-bootstrap 2> /dev/null || true
           fi
