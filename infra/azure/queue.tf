@@ -39,6 +39,9 @@ resource "azurerm_servicebus_queue" "reports" {
   # reached. Both are generous because a message past them is set aside and nothing reads it again.
   lock_duration      = "PT5M"
   max_delivery_count = 2000
+  # A message that waits out its 14 days is set aside like one past the delivery count, so the dead-letter alert
+  # (alerts.tf) fires. Without this Azure deletes it silently.
+  dead_lettering_on_message_expiration = true
 }
 
 # The Hub takes messages out and nothing else.
