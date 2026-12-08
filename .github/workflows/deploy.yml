@@ -16,7 +16,7 @@ name: Deploy Hub (reusable)
 #                              and mail.dev.contestkeeper.com. Empty: no custom domain / no mail)
 #   IMAGE_PUBLISHER_SUBJECT   (per environment: the GitHub OIDC subject of the ck-os image workflow in that environment
 #                              of ck-os. Empty: no publisher identity)
-#   ALERT_EMAIL   (per environment: the address Azure mails when the Hub is down or erroring. Required in production; empty in develop: no alerts)
+#   ALERT_EMAIL   (per environment: the address Azure mails when the Hub is down or erroring. Empty: no alerts, and a production deploy only warns)
 #   CLOUDFLARE_ZONE_ID   (the zone of the custom domain; not a secret. Empty: Terraform makes no DNS records)
 
 on:
@@ -80,7 +80,7 @@ jobs:
       TF_VAR_custom_domain: ${{ vars.HUB_DOMAIN }}
       TF_VAR_outage_queue: ${{ vars.OUTAGE_QUEUE == 'true' }}
       TF_VAR_mail_domain: ${{ vars.MAIL_DOMAIN }}
-      # Production refuses to deploy without it (check-deploy-inputs.sh): alerts.tf makes nothing while it is empty.
+      # Empty: alerts.tf makes nothing, and check-deploy-inputs.sh warns for production.
       TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
       TF_VAR_image_publisher_subject: ${{ vars.IMAGE_PUBLISHER_SUBJECT }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.cloudflare_token }}
