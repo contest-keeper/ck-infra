@@ -57,6 +57,31 @@ run "the_proxy_and_the_queue_are_watched_when_they_exist" {
   }
 }
 
+run "a_sleeping_app_gets_no_replica_alert" {
+  command = plan
+  variables {
+    alert_email          = "ops@example.org"
+    outage_queue         = true
+    min_replicas         = 1
+    ingress_min_replicas = 0
+  }
+  assert {
+    condition     = length(azurerm_monitor_metric_alert.no_replica) == 1 && contains(keys(azurerm_monitor_metric_alert.no_replica), "hub")
+    error_message = "Only an app that never sleeps is watched for a missing replica."
+  }
+}
+
+run "no_proxy_means_no_502_alert" {
+  command = plan
+  variables {
+    alert_email = "ops@example.org"
+  }
+  assert {
+    condition     = length(azurerm_monitor_metric_alert.proxy_502) == 0
+    error_message = "Without the proxy there is no 502 to watch."
+  }
+}
+
 run "the_egress_threshold_is_in_bytes" {
   command = plan
   variables {
@@ -118,8 +143,10 @@ run "production_with_an_address_makes_every_alert" {
       length(azurerm_monitor_metric_alert.backlog) == 1,
       length(azurerm_monitor_metric_alert.cosmos_throttled) == 1,
       length(azurerm_monitor_metric_alert.egress) == 1,
+      length(azurerm_monitor_metric_alert.no_replica) == 2,
+      length(azurerm_monitor_metric_alert.proxy_502) == 1,
     ])
-    error_message = "Production needs the dead-letter, backlog, Cosmos 429 and egress alerts."
+    error_message = "Production needs the dead-letter, backlog, Cosmos 429, egress, replica and proxy 502 alerts."
   }
 }
 
@@ -143,6 +170,8 @@ run "production_without_an_address_plans_cleanly_with_no_alerts" {
       length(azurerm_monitor_metric_alert.backlog) == 0,
       length(azurerm_monitor_metric_alert.cosmos_throttled) == 0,
       length(azurerm_monitor_metric_alert.egress) == 0,
+      length(azurerm_monitor_metric_alert.no_replica) == 0,
+      length(azurerm_monitor_metric_alert.proxy_502) == 0,
     ])
     error_message = "Without an alert address production makes no alert resource."
   }
