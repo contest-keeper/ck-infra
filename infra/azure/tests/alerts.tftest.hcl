@@ -122,3 +122,28 @@ run "production_with_an_address_makes_every_alert" {
     error_message = "Production needs the dead-letter, backlog, Cosmos 429 and egress alerts."
   }
 }
+
+# The owner deploys production without an alert address (2026-12-08): that must plan cleanly and make no alert
+# resource, not fail. The deploy only warns (check-deploy-inputs.sh).
+run "production_without_an_address_plans_cleanly_with_no_alerts" {
+  command = plan
+  variables {
+    alert_email           = ""
+    outage_queue          = true
+    ingress_serves_domain = true
+    environment           = "prod"
+    min_replicas          = 1
+    ingress_min_replicas  = 1
+  }
+  assert {
+    condition = alltrue([
+      length(azurerm_monitor_action_group.alerts) == 0,
+      length(azurerm_monitor_metric_alert.errors) == 0,
+      length(azurerm_monitor_metric_alert.dead_letters) == 0,
+      length(azurerm_monitor_metric_alert.backlog) == 0,
+      length(azurerm_monitor_metric_alert.cosmos_throttled) == 0,
+      length(azurerm_monitor_metric_alert.egress) == 0,
+    ])
+    error_message = "Without an alert address production makes no alert resource."
+  }
+}

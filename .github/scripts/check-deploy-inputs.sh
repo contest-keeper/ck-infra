@@ -23,8 +23,9 @@ if [ "${ENVIRONMENT:-}" = production ]; then
   if [ -z "${TF_VAR_custom_domain:-}" ] || [ -z "${TF_VAR_mail_domain:-}" ] || [ -z "${TF_VAR_cloudflare_zone_id:-}" ]; then
     echo "production needs the variables HUB_DOMAIN, MAIL_DOMAIN and CLOUDFLARE_ZONE_ID in the calling repository" >&2; exit 1
   fi
-  # Without an address Terraform makes no alerts (alerts.tf), and a down production Hub then mails nobody.
+  # Without an address Terraform makes no alerts (alerts.tf), and a down production Hub then mails nobody. The owner chose
+  # to deploy anyway (2026-12-08), so this only warns, in the job log and as a GitHub annotation.
   if [ -z "${TF_VAR_alert_email:-}" ]; then
-    echo "production needs the variable ALERT_EMAIL in the calling repository: without it there are no alerts" >&2; exit 1
+    echo "::warning::ALERT_EMAIL not set: production alerts are off"
   fi
 fi
