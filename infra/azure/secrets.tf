@@ -5,7 +5,13 @@
 # A new role takes a moment to apply: on a first deploy the deploy identity could not write the secrets yet.
 resource "time_sleep" "vault_writer" {
   create_duration = "60s"
-  depends_on      = [azurerm_role_assignment.deployer_secrets, azurerm_role_assignment.deployer_keys]
+  depends_on      = [azurerm_role_assignment.deployer_secrets]
+}
+
+# The key role is new on an existing stack, where vault_writer already ran: the key gets its own wait.
+resource "time_sleep" "key_writer" {
+  create_duration = "60s"
+  depends_on      = [azurerm_role_assignment.deployer_keys]
 }
 
 locals {
@@ -116,7 +122,7 @@ resource "azurerm_key_vault_key" "org_data_kek" {
   key_opts     = ["wrapKey", "unwrapKey"]
   tags         = var.tags
 
-  depends_on = [time_sleep.vault_writer]
+  depends_on = [time_sleep.key_writer]
 
   lifecycle {
     prevent_destroy = true
