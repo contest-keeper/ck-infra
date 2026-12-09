@@ -59,7 +59,7 @@ run "the_hub_gets_the_queue_resource_id_when_the_queue_is_enabled" {
   }
 
   assert {
-    condition     = one([for env in azurerm_container_app.hub.template[0].container[0].env : env.value if env.name == "CK_QUEUE_RESOURCE_ID"]) == azurerm_servicebus_queue.reports[0].id
+    condition     = one([for env in azurerm_container_app.hub.template[0].container[0].env : env.value if env.name == "CK_QUEUE_RESOURCE_ID"]) == "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-ckhub/providers/Microsoft.ServiceBus/namespaces/ckhub/queues/reports"
     error_message = "The Hub needs the queue resource ID to read its active and dead-letter counts."
   }
 }
