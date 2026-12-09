@@ -46,3 +46,33 @@ run "the_first_dead_letter_raises_the_alert" {
     error_message = "One dead-lettered message must be enough to mail the alert address."
   }
 }
+
+run "the_hub_gets_the_queue_resource_id_when_the_queue_is_enabled" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_servicebus_queue.reports[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-ckhub/providers/Microsoft.ServiceBus/namespaces/ckhub/queues/reports"
+    }
+  }
+
+  assert {
+    condition     = one([for env in azurerm_container_app.hub.template[0].container[0].env : env.value if env.name == "CK_QUEUE_RESOURCE_ID"]) == azurerm_servicebus_queue.reports[0].id
+    error_message = "The Hub needs the queue resource ID to read its active and dead-letter counts."
+  }
+}
+
+run "the_hub_has_no_queue_resource_id_when_the_queue_is_disabled" {
+  command = plan
+
+  variables {
+    outage_queue = false
+  }
+
+  assert {
+    condition     = !contains([for env in azurerm_container_app.hub.template[0].container[0].env : env.name], "CK_QUEUE_RESOURCE_ID")
+    error_message = "CK_QUEUE_RESOURCE_ID must be absent when the queue is disabled."
+  }
+}

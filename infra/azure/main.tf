@@ -447,6 +447,15 @@ resource "azurerm_container_app" "hub" {
         for_each = var.outage_queue ? [1] : []
 
         content {
+          name  = "CK_QUEUE_RESOURCE_ID"
+          value = azurerm_servicebus_queue.reports[0].id
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.outage_queue ? [1] : []
+
+        content {
           name        = "CK_INGRESS_SECRET"
           secret_name = "ingress-secret"
         }
