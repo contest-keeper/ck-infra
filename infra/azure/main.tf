@@ -435,20 +435,14 @@ resource "azurerm_container_app" "hub" {
 
       # What waited while the Hub could not be reached.
       dynamic "env" {
-        for_each = var.outage_queue ? [1] : []
+        for_each = var.outage_queue ? {
+          CK_QUEUE_URL         = local.queue_url
+          CK_QUEUE_RESOURCE_ID = azurerm_servicebus_queue.reports[0].id
+        } : {}
 
         content {
-          name  = "CK_QUEUE_URL"
-          value = local.queue_url
-        }
-      }
-
-      dynamic "env" {
-        for_each = var.outage_queue ? [1] : []
-
-        content {
-          name  = "CK_QUEUE_RESOURCE_ID"
-          value = azurerm_servicebus_queue.reports[0].id
+          name  = env.key
+          value = env.value
         }
       }
 
