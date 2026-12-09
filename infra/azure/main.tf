@@ -472,9 +472,10 @@ resource "azurerm_container_app" "hub" {
         port      = 8088
       }
 
+      # Readiness checks Cosmos; liveness stays on "/" so a database outage cannot restart-loop the Hub.
       readiness_probe {
         transport = "HTTP"
-        path      = "/"
+        path      = "/healthz"
         port      = 8088
       }
     }

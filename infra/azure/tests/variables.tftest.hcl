@@ -124,3 +124,12 @@ run "the_proxy_cpu_must_be_a_container_apps_step" {
   }
   expect_failures = [var.ingress_cpu]
 }
+
+run "hub_probes_split_liveness_and_readiness" {
+  command = plan
+
+  assert {
+    condition     = azurerm_container_app.hub.template[0].container[0].readiness_probe[0].path == "/healthz" && azurerm_container_app.hub.template[0].container[0].liveness_probe[0].path == "/"
+    error_message = "Readiness must use /healthz (checks the database); liveness must stay on / so a database outage never restarts the Hub."
+  }
+}
