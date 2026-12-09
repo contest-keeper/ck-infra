@@ -44,3 +44,21 @@ run "the_hub_gets_the_crypto_user_role" {
     error_message = "The Hub needs Key Vault Crypto User on the key: wrap and unwrap, nothing that creates, deletes or exports."
   }
 }
+
+run "the_hub_gets_the_versionless_key_url" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_key_vault_key.org_data_kek
+    override_during = plan
+    values = {
+      versionless_id          = "https://test-vault.vault.azure.net/keys/org-data-kek"
+      resource_versionless_id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-ckhub/providers/Microsoft.KeyVault/vaults/test-vault/keys/org-data-kek"
+    }
+  }
+
+  assert {
+    condition     = one([for env in azurerm_container_app.hub.template[0].container[0].env : env.value if env.name == "CK_ORG_DATA_KEK_URL"]) == "https://test-vault.vault.azure.net/keys/org-data-kek"
+    error_message = "CK_ORG_DATA_KEK_URL must be the versionless HTTPS URL of org-data-kek."
+  }
+}

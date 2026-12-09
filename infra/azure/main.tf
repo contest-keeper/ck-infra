@@ -418,6 +418,11 @@ resource "azurerm_container_app" "hub" {
         value = azurerm_storage_container.recordings.name
       }
 
+      env {
+        name  = "CK_ORG_DATA_KEK_URL"
+        value = azurerm_key_vault_key.org_data_kek.versionless_id
+      }
+
       # The privacy notice and the terms the page and the mail link to.
       dynamic "env" {
         for_each = var.legal_url != "" ? [1] : []
