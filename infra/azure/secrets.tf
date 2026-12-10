@@ -64,6 +64,33 @@ removed {
   }
 }
 
+# CK_SECRET_KEY: the AES-256 key that seals the two-factor secrets and the profile Wi-Fi passwords in the database.
+# It must NEVER change once the Hub has used it: a new key makes every sealed value unreadable (staff would have to
+# enrol again and every Wi-Fi password be typed in again). So the version is fixed at 1, ignore_changes stops an
+# edit to it, and prevent_destroy stops a plan that would delete it. Thirty-two random letters and digits, base64
+# encoded, are 32 bytes after decoding (about 190 bits of randomness).
+# shortcut: not a full 256 bits, because the random provider has no ephemeral random_bytes; fine for AES-256 here.
+ephemeral "random_password" "secret_key" {
+  length  = 32
+  special = false
+}
+
+resource "azurerm_key_vault_secret" "secret_key" {
+  name             = "hub-secret-key"
+  key_vault_id     = azurerm_key_vault.this.id
+  value_wo         = base64encode(ephemeral.random_password.secret_key.result)
+  value_wo_version = 1
+  content_type     = "base64, 32 bytes"
+  tags             = var.tags
+
+  depends_on = [time_sleep.vault_writer]
+
+  lifecycle {
+    ignore_changes  = [value_wo_version]
+    prevent_destroy = true
+  }
+}
+
 resource "azurerm_key_vault_secret" "mail_key" {
   count = local.mail ? 1 : 0
 
@@ -98,6 +125,12 @@ resource "azurerm_role_assignment" "hub_mail_key" {
   count = local.mail ? 1 : 0
 
   scope                = azurerm_key_vault_secret.mail_key[0].resource_versionless_id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.hub.principal_id
+}
+
+resource "azurerm_role_assignment" "hub_secret_key" {
+  scope                = azurerm_key_vault_secret.secret_key.resource_versionless_id
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.hub.principal_id
 }

@@ -63,6 +63,19 @@ run "secrets_come_from_the_key_vault" {
   }
 
   assert {
+    condition = (
+      length([for s in azurerm_container_app.hub.secret : s if s.name == "secret-key" && s.value == null]) == 1 &&
+      length([for e in azurerm_container_app.hub.template[0].container[0].env : e if e.name == "CK_SECRET_KEY" && e.secret_name == "secret-key" && e.value == null]) == 1
+    )
+    error_message = "CK_SECRET_KEY must be a secret env var that points at a Key Vault reference, never a plain value."
+  }
+
+  assert {
+    condition     = azurerm_key_vault_secret.secret_key.value_wo_version == 1
+    error_message = "The secret key must stay at version 1: a new key makes every sealed value unreadable."
+  }
+
+  assert {
     condition     = azurerm_container_app.hub.ingress[0].external_enabled == true
     error_message = "When the proxy does not serve the domain yet, the Hub remains externally reachable."
   }

@@ -214,6 +214,7 @@ resource "time_sleep" "hub_roles" {
       azurerm_role_assignment.hub_config_signing_key[*].id,
       azurerm_role_assignment.hub_ingress_secret[*].id,
       azurerm_role_assignment.hub_mail_key[*].id,
+      [azurerm_role_assignment.hub_secret_key.id],
     ))
   }
   depends_on = [
@@ -321,6 +322,13 @@ resource "azurerm_container_app" "hub" {
       key_vault_secret_id = azurerm_key_vault_secret.ingress[0].versionless_id
       identity            = azurerm_user_assigned_identity.hub.id
     }
+  }
+
+  # Seals the two-factor secrets and Wi-Fi passwords. Never rotate it (see secrets.tf).
+  secret {
+    name                = "secret-key"
+    key_vault_secret_id = azurerm_key_vault_secret.secret_key.versionless_id
+    identity            = azurerm_user_assigned_identity.hub.id
   }
 
   dynamic "secret" {
@@ -462,6 +470,11 @@ resource "azurerm_container_app" "hub" {
           name        = "CK_CONFIG_SIGNING_KEY"
           secret_name = "config-signing-key"
         }
+      }
+
+      env {
+        name        = "CK_SECRET_KEY"
+        secret_name = "secret-key"
       }
 
       dynamic "env" {
