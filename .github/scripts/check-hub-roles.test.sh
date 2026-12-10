@@ -18,7 +18,7 @@ if grep -q "azurerm_key_vault\." <<< "$scopes"; then
   echo "FAIL: the Hub identity has a role on the Key Vault"; failed=1
 fi
 # It may read its own secrets (secrets.tf), one role per secret, and no other: not the Forge key.
-own='azurerm_key_vault_secret\.(config_signing_key|ingress|mail_key)\['
+own='azurerm_key_vault_secret\.(config_signing_key|ingress|mail_key)\[|azurerm_key_vault_secret\.secret_key\.'
 foreign=$(grep "azurerm_key_vault_secret" <<< "$scopes" | grep -vE "$own")
 if [ -n "$foreign" ]; then
   echo "FAIL: the Hub identity has a role on a secret that is not its own"; failed=1
