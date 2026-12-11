@@ -28,3 +28,7 @@ legal_url = "https://dev.contestkeeper.com/legal"
 mail_dmarc_policy = "quarantine"
 # Caps what a crash loop or a request flood can cost in logs (the default is no cap). Past it, logs are dropped for the day.
 log_daily_quota_gb = 0.15
+# The Hub's database scales up to 4000 RU/s instead of refusing requests (429) past the free 1000 (owner, 2026-12-11).
+# Hours at or below 1000 RU/s are free; only a load test that holds it above 1000 costs money (see variables.tf for
+# the one-time switch from manual).
+cosmos_autoscale_max_throughput = 4000

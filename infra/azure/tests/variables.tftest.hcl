@@ -133,3 +133,19 @@ run "hub_probes_split_liveness_and_readiness" {
     error_message = "Readiness must use /healthz (checks the database); liveness must stay on / so a database outage never restarts the Hub."
   }
 }
+
+run "cosmos_autoscale_max_must_be_whole_thousands" {
+  command = plan
+  variables {
+    cosmos_autoscale_max_throughput = 4500
+  }
+  expect_failures = [var.cosmos_autoscale_max_throughput]
+}
+
+run "cosmos_autoscale_max_must_be_at_least_1000" {
+  command = plan
+  variables {
+    cosmos_autoscale_max_throughput = 0
+  }
+  expect_failures = [var.cosmos_autoscale_max_throughput]
+}

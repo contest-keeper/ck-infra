@@ -326,3 +326,20 @@ variable "legal_url" {
     error_message = "Use an https address without a trailing slash, such as https://contestkeeper.com/legal."
   }
 }
+
+variable "cosmos_autoscale_max_throughput" {
+  description = "The most RU/s the Hub's Cosmos database may scale to, in thousands from 1000 to 1000000. null (the default) keeps a manual 1000 RU/s, the free amount. With autoscale Azure bills each hour at the highest RU/s used (at least 10 percent of this) at 1.5 times the manual price, less the 1000 RU/s free tier. Switching between manual and autoscale, either way, is not done by Terraform (the azurerm provider refuses or Azure rejects it): run `az cosmosdb sql database throughput migrate` first, then apply."
+  type        = number
+  default     = null
+
+  validation {
+    # Azure takes an autoscale maximum only in steps of 1000 between 1000 and 1000000; catching it here fails the
+    # plan instead of the apply. The ternary, not ||, because Terraform before 1.12 evaluates both sides of || and
+    # a comparison with null is an error.
+    condition = var.cosmos_autoscale_max_throughput == null ? true : (
+      var.cosmos_autoscale_max_throughput >= 1000 && var.cosmos_autoscale_max_throughput <= 1000000 &&
+      var.cosmos_autoscale_max_throughput % 1000 == 0
+    )
+    error_message = "Use null for a manual 1000 RU/s, or a whole number of thousands from 1000 to 1000000."
+  }
+}

@@ -1,5 +1,5 @@
 # The Hub's database: Azure Cosmos DB on the free tier (1000 RU/s and 25 GB free for the life of the
-# account; only one account per subscription can have it). #
+# account; only one account per subscription can have it; with autoscale the first 1000 RU/s of each hour are free).
 # Free tier is a provisioned-throughput account. Serverless is another capacity mode that cannot be switched on
 # an existing account: to move later, make a new account and copy the data.
 
@@ -46,8 +46,18 @@ resource "azurerm_cosmosdb_sql_database" "hub" {
   name                = "ckhub"
   resource_group_name = data.azurerm_resource_group.this.name
   account_name        = azurerm_cosmosdb_account.this.name
-  # Shared by every container and kept at the free amount: anything above 1000 RU/s is billed.
-  throughput = 1000
+  # Shared by every container. Manual 1000 RU/s is the free amount: past it requests fail with 429, they cost nothing.
+  # With cosmos_autoscale_max_throughput set (develop and production: 4000) the database scales between 10 percent
+  # of that and the maximum, and the hours above 1000 RU/s are billed. The provider does not switch an existing
+  # database between manual and autoscale: see the variable.
+  throughput = var.cosmos_autoscale_max_throughput == null ? 1000 : null
+
+  dynamic "autoscale_settings" {
+    for_each = var.cosmos_autoscale_max_throughput == null ? [] : [var.cosmos_autoscale_max_throughput]
+    content {
+      max_throughput = autoscale_settings.value
+    }
+  }
 }
 
 locals {
