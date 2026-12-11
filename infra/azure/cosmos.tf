@@ -51,6 +51,17 @@ resource "azurerm_cosmosdb_sql_database" "hub" {
 }
 
 # One container; the Hub picks the partition value (the organization, or a fixed one for users and sessions).
+locals {
+  # Every field a query names in WHERE or ORDER BY. Nested and array paths use Cosmos's /a/b/? and /a/[]/? forms.
+  cosmos_indexed_paths = [for p in [
+    "pk", "id", "kind", "stick", "boot", "org", "org_id", "user_id", "contest", "contest_id", "judge", "email_lower",
+    "token_hash", "state", "media", "action", "current", "file", "pending", "staff", "preregistered", "claimed",
+    "version", "duration_s", "ord", "seq", "received_us", "started_us", "created_us", "completed_us", "expires_us",
+    "from_us", "to_us", "until_us", "ended_us", "last_us", "first_us", "hour_us", "at_us", "delete_after_us",
+    "used_us", "verified_us", "deleted_us", "seen_us", "recorded_us", "last_asked_us", "event/kind", "handles/[]",
+  ] : "/${p}/?"]
+}
+
 resource "azurerm_cosmosdb_sql_container" "hub" {
   name                  = "hub"
   resource_group_name   = data.azurerm_resource_group.this.name
@@ -58,6 +69,24 @@ resource "azurerm_cosmosdb_sql_container" "hub" {
   database_name         = azurerm_cosmosdb_sql_database.hub.name
   partition_key_paths   = ["/pk"]
   partition_key_version = 2
+
+  # Index only what the Hub's queries filter or sort on (ck-hub cosmos_store). Everything else is left out, which
+  # cuts the RU cost of every write. ORDER BY on a path that is not indexed FAILS, so a new query that sorts on a
+  # new path needs the path added here first. Changing this re-indexes the container in the background.
+  indexing_policy {
+    indexing_mode = "consistent"
+
+    dynamic "included_path" {
+      for_each = local.cosmos_indexed_paths
+      content {
+        path = included_path.value
+      }
+    }
+
+    excluded_path {
+      path = "/*"
+    }
+  }
 }
 
 # Read and write the data (built-in "Cosmos DB Built-in Data Contributor"), not the account settings.

@@ -267,7 +267,7 @@ variable "soft_delete_days" {
 }
 
 variable "alert_email" {
-  description = "An address that Azure mails when something looks wrong: the Hub or the proxy restarts or answers 5xx, the queue holds dead letters or a backlog, Cosmos DB throttles (429), or storage sends out a lot of data. Empty (the default) makes no alerts. Not a secret."
+  description = "An address that Azure mails when something looks wrong: the Hub or the proxy restarts or answers 5xx, the queue holds dead letters or a backlog, Cosmos DB throttles (429) or runs above 80 percent of its throughput, or storage sends out a lot of data. Empty (the default) makes no alerts. Not a secret."
   type        = string
   default     = ""
 
