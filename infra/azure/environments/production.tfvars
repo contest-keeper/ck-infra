@@ -27,3 +27,7 @@ monthly_budget = 15
 legal_url = "https://contestkeeper.com/legal"
 # Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
 mail_dmarc_policy = "quarantine"
+# The Hub's database scales up to 4000 RU/s instead of refusing requests (429) past the free 1000 (owner, 2026-12-11).
+# Idle it stays inside the free tier; a full month at 4000 would cost about 260 USD, far past monthly_budget. Switching
+# an existing database from manual needs `az cosmosdb sql database throughput migrate` first (see variables.tf).
+cosmos_autoscale_max_throughput = 4000

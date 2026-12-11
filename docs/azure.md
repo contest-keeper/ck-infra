@@ -12,12 +12,14 @@ What each one contains:
 | Resource | Why |
 |---|---|
 | Container App + environment | Runs the Hub image. Azure gives it an `https://....azurecontainerapps.io` address with its own certificate. One copy at most: the Hub counts login lockouts in memory. |
-| Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
+| Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Develop and production scale automatically up to 4000 RU/s (`cosmos_autoscale_max_throughput`); an environment without that value keeps a manual 1000 RU/s. Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
 | Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity) and the secrets of the Hub and the proxy: the settings signing key, the proxy's secret and the mail key ([`secrets.tf`](../infra/azure/secrets.tf)). Terraform writes those with write-only values, so its state never holds them. The Hub has no role on the vault: it may read only its own three secrets, use the key `org-data-kek` (wrap and unwrap only; it wraps the organisations' data keys and the stick secrets), and the proxy may read only its own one secret. The deploy identity holds Key Vault Crypto Officer on the vault to make that key, so `bootstrap.sh` must be run again before the deploy that adds it. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
 | Log Analytics workspace | The Hub's logs (30 days). |
 
-Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier),
-5 to 10 EUR for a Container App kept on, almost nothing for one that sleeps. Check the Azure pricing page for today's numbers.
+Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier).
+Autoscale bills each hour above 1000 RU/s at 1.5 times the manual price: nothing when idle, about 260 USD for a whole
+month at 4000 RU/s (list price, the same in Germany West Central and East US).
+A Container App kept on costs 5 to 10 EUR, almost nothing for one that sleeps. Check the Azure pricing page for today's numbers.
 
 ## How a change reaches Azure
 
@@ -31,6 +33,8 @@ Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per s
 The version is never typed by hand. Rolling back is running **Deploy to Azure** with an older version.
 
 **When a change needs the bootstrap.** The deploy identity may hand out only the roles listed in `infra/azure/bootstrap.sh`, and a change to that script takes effect only when a person with Azure rights runs it again for each environment. A Terraform role assignment for a role that is not in the list fails the apply with a 403. Two checks guard this on every pull request: `check-bootstrap-roles.sh` fails when Terraform assigns a role that `bootstrap.sh` does not list, and a pull request that changes `bootstrap.sh` gets the label `needs-bootstrap`. Run `bootstrap.sh` for develop and production, then merge it, never the other way round. To drop a role, do it in two pull requests: first remove the Terraform assignment and let it deploy, then remove the role from `bootstrap.sh`; the other order leaves the deploy identity unable to delete the assignment.
+
+**When a change switches the Cosmos database between manual and autoscale.** The azurerm provider does not make that switch ("not supported via Terraform"); an apply that tries fails without deleting anything. Before the first deploy that carries the change, someone with Azure rights runs, for that environment, `az cosmosdb sql database throughput migrate --subscription <subscription> -g rg-ckhub -a <cosmos account> -n ckhub -t autoscale` (or `-t manual` to go back). The apply then only sets the maximum (`cosmos_autoscale_max_throughput`). For develop run it before the next ck-hub Develop deploy after the merge; for production before approving the production deploy.
 
 ## One-time setup
 

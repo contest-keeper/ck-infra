@@ -167,7 +167,8 @@ resource "azurerm_monitor_metric_alert" "backlog" {
   }
 }
 
-# The database has a fixed 1000 RU/s (free tier): beyond it requests fail with 429 instead of costing money.
+# With a manual 1000 RU/s (the free amount) requests past it fail with 429 instead of costing money. With autoscale
+# (develop and production, up to 4000) a 429 means the database is at its maximum.
 resource "azurerm_monitor_metric_alert" "cosmos_throttled" {
   count               = local.alerts ? 1 : 0
   name                = "cosmos-429-${local.base}"
@@ -199,7 +200,8 @@ resource "azurerm_monitor_metric_alert" "cosmos_throttled" {
 }
 
 # Normalised RU is the busiest partition's share of its throughput, one value per minute. Its average over 5 minutes
-# above 80 percent means busy for most of the window, not one spike: the warning before the 429s above start.
+# above 80 percent means busy for most of the window, not one spike: the warning before the 429s above start. Under
+# autoscale it is measured against the maximum, so it still warns before the 429s.
 resource "azurerm_monitor_metric_alert" "cosmos_busy" {
   count               = local.alerts ? 1 : 0
   name                = "cosmos-ru-${local.base}"
