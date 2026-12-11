@@ -34,6 +34,8 @@ The version is never typed by hand. Rolling back is running **Deploy to Azure** 
 
 **When a change needs the bootstrap.** The deploy identity may hand out only the roles listed in `infra/azure/bootstrap.sh`, and a change to that script takes effect only when a person with Azure rights runs it again for each environment. A Terraform role assignment for a role that is not in the list fails the apply with a 403. Two checks guard this on every pull request: `check-bootstrap-roles.sh` fails when Terraform assigns a role that `bootstrap.sh` does not list, and a pull request that changes `bootstrap.sh` gets the label `needs-bootstrap`. Run `bootstrap.sh` for develop and production, then merge it, never the other way round. To drop a role, do it in two pull requests: first remove the Terraform assignment and let it deploy, then remove the role from `bootstrap.sh`; the other order leaves the deploy identity unable to delete the assignment.
 
+**When a change switches the Cosmos database between manual and autoscale.** The azurerm provider does not make that switch ("not supported via Terraform"); an apply that tries fails without deleting anything. Before the first deploy that carries the change, someone with Azure rights runs, for that environment, `az cosmosdb sql database throughput migrate --subscription <subscription> -g rg-ckhub -a <cosmos account> -n ckhub -t autoscale` (or `-t manual` to go back). The apply then only sets the maximum (`cosmos_autoscale_max_throughput`). For develop run it before the next ck-hub Develop deploy after the merge; for production before approving the production deploy.
+
 ## One-time setup
 
 You need the Azure CLI, the GitHub CLI, a subscription where you may create resources and role assignments, and
