@@ -52,8 +52,9 @@ resource "azurerm_cosmosdb_sql_database" "hub" {
 
 locals {
   # Every field a query names in WHERE or ORDER BY. Nested and array paths use Cosmos's /a/b/? and /a/[]/? forms.
+  # Not "id": Cosmos always indexes it and refuses a policy that names it.
   cosmos_indexed_paths = [for p in [
-    "pk", "id", "kind", "stick", "boot", "org", "org_id", "user_id", "contest", "contest_id", "judge", "email_lower",
+    "pk", "kind", "stick", "boot", "org", "org_id", "user_id", "contest", "contest_id", "judge", "email_lower",
     "token_hash", "state", "media", "action", "current", "file", "pending", "staff", "preregistered", "claimed",
     "version", "duration_s", "ord", "seq", "received_us", "started_us", "created_us", "completed_us", "expires_us",
     "from_us", "to_us", "until_us", "ended_us", "last_us", "first_us", "hour_us", "at_us", "delete_after_us",
