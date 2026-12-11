@@ -33,4 +33,9 @@ run "only_queried_paths_are_indexed" {
     condition     = alltrue([for need in ["/pk/?", "/kind/?", "/ord/?", "/received_us/?", "/event/kind/?"] : contains([for p in one(azurerm_cosmosdb_sql_container.hub.indexing_policy).included_path : p.path], need)])
     error_message = "The partition key, kind, the sort fields and the nested event kind must stay indexed."
   }
+
+  assert {
+    condition     = !contains([for p in one(azurerm_cosmosdb_sql_container.hub.indexing_policy).included_path : p.path], "/id/?")
+    error_message = "Cosmos refuses a policy that names the system property id."
+  }
 }
