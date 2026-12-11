@@ -50,7 +50,6 @@ resource "azurerm_cosmosdb_sql_database" "hub" {
   throughput = 1000
 }
 
-# One container; the Hub picks the partition value (the organization, or a fixed one for users and sessions).
 locals {
   # Every field a query names in WHERE or ORDER BY. Nested and array paths use Cosmos's /a/b/? and /a/[]/? forms.
   cosmos_indexed_paths = [for p in [
@@ -62,6 +61,7 @@ locals {
   ] : "/${p}/?"]
 }
 
+# One container; the Hub picks the partition value (the organization, or a fixed one for users and sessions).
 resource "azurerm_cosmosdb_sql_container" "hub" {
   name                  = "hub"
   resource_group_name   = data.azurerm_resource_group.this.name
@@ -72,7 +72,7 @@ resource "azurerm_cosmosdb_sql_container" "hub" {
 
   # Index only what the Hub's queries filter or sort on (ck-hub cosmos_store). Everything else is left out, which
   # cuts the RU cost of every write. ORDER BY on a path that is not indexed FAILS, so a new query that sorts on a
-  # new path needs the path added here first. Changing this re-indexes the container in the background.
+  # new path needs the path added here first. There is no composite index: no Hub query sorts on more than one path. Changing this re-indexes the container in the background.
   indexing_policy {
     indexing_mode = "consistent"
 
