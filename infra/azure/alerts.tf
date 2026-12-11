@@ -198,14 +198,14 @@ resource "azurerm_monitor_metric_alert" "cosmos_throttled" {
   }
 }
 
-# Normalised RU is the busiest partition's share of its throughput. Azure only offers Maximum for it, so this fires on
-# a peak above 80 percent inside 5 minutes: the warning before the 429s above start.
+# Normalised RU is the busiest partition's share of its throughput, one value per minute. Its average over 5 minutes
+# above 80 percent means busy for most of the window, not one spike: the warning before the 429s above start.
 resource "azurerm_monitor_metric_alert" "cosmos_busy" {
   count               = local.alerts ? 1 : 0
   name                = "cosmos-ru-${local.base}"
   resource_group_name = data.azurerm_resource_group.this.name
   scopes              = [azurerm_cosmosdb_account.this.id]
-  description         = "Cosmos DB used more than 80 percent of its throughput at some point in 5 minutes: it will soon refuse requests (429)."
+  description         = "Cosmos DB averaged more than 80 percent of its throughput over 5 minutes: it will soon refuse requests (429)."
   severity            = 3
   frequency           = "PT1M"
   window_size         = "PT5M"
