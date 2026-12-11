@@ -25,7 +25,7 @@ variables {
 run "no_alerts_by_default" {
   command = plan
   assert {
-    condition     = length(azurerm_monitor_action_group.alerts) == 0 && length(azurerm_monitor_metric_alert.errors) == 0 && length(azurerm_monitor_metric_alert.cosmos_throttled) == 0
+    condition     = length(azurerm_monitor_action_group.alerts) == 0 && length(azurerm_monitor_metric_alert.errors) == 0 && length(azurerm_monitor_metric_alert.cosmos_throttled) == 0 && length(azurerm_monitor_metric_alert.cosmos_busy) == 0
     error_message = "Alerts are opt-in: they need a mailbox."
   }
 }
@@ -40,7 +40,7 @@ run "the_hub_alone_without_the_queue" {
     error_message = "One Hub, no proxy and no queue alerts without the queue."
   }
   assert {
-    condition     = length(azurerm_monitor_metric_alert.cosmos_throttled) == 1 && length(azurerm_monitor_metric_alert.egress) == 1
+    condition     = length(azurerm_monitor_metric_alert.cosmos_throttled) == 1 && length(azurerm_monitor_metric_alert.cosmos_busy) == 1 && length(azurerm_monitor_metric_alert.egress) == 1
     error_message = "The database and the storage are always watched."
   }
 }
@@ -169,6 +169,7 @@ run "production_without_an_address_plans_cleanly_with_no_alerts" {
       length(azurerm_monitor_metric_alert.dead_letters) == 0,
       length(azurerm_monitor_metric_alert.backlog) == 0,
       length(azurerm_monitor_metric_alert.cosmos_throttled) == 0,
+      length(azurerm_monitor_metric_alert.cosmos_busy) == 0,
       length(azurerm_monitor_metric_alert.egress) == 0,
       length(azurerm_monitor_metric_alert.no_replica) == 0,
       length(azurerm_monitor_metric_alert.proxy_502) == 0,
