@@ -30,8 +30,8 @@ run "only_queried_paths_are_indexed" {
     error_message = "Everything not listed must be excluded from the index."
   }
   assert {
-    condition     = alltrue([for need in ["/pk/?", "/kind/?", "/ord/?", "/received_us/?", "/event/kind/?"] : contains([for p in one(azurerm_cosmosdb_sql_container.hub.indexing_policy).included_path : p.path], need)])
-    error_message = "The partition key, kind, the sort fields and the nested event kind must stay indexed."
+    condition     = alltrue([for need in ["/pk/?", "/kind/?", "/ord/?", "/received_us/?", "/stored_us/?", "/event/kind/?"] : contains([for p in one(azurerm_cosmosdb_sql_container.hub.indexing_policy).included_path : p.path], need)])
+    error_message = "The partition key, kind, the sort fields, the stored time and the nested event kind must stay indexed."
   }
 
   assert {

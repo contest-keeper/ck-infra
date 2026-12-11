@@ -58,7 +58,8 @@ locals {
     "token_hash", "state", "media", "action", "current", "file", "pending", "staff", "preregistered", "claimed",
     "version", "duration_s", "ord", "seq", "received_us", "started_us", "created_us", "completed_us", "expires_us",
     "from_us", "to_us", "until_us", "ended_us", "last_us", "first_us", "hour_us", "at_us", "delete_after_us",
-    "used_us", "verified_us", "deleted_us", "seen_us", "recorded_us", "last_asked_us", "event/kind", "handles/[]",
+    "used_us", "verified_us", "deleted_us", "seen_us", "recorded_us", "last_asked_us", "stored_us", "event/kind",
+    "handles/[]",
   ] : "/${p}/?"]
 }
 
