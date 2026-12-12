@@ -5,9 +5,9 @@
 set -eu
 
 body=$(mktemp)
-code=$(curl -sS -m 20 -o "$body" -w '%{http_code}' \
-  -H "Authorization: Bearer $CK_CONTEST_MODE_TOKEN" \
-  "https://$HUB_FQDN/api/v1/contest-mode?lead=$LEAD_MINUTES&grace=$GRACE_MINUTES") || {
+# The token goes in on stdin, so it is not in the process list.
+code=$(curl -sS -m 20 -o "$body" -w '%{http_code}' -H @- \
+  "https://$HUB_FQDN/api/v1/contest-mode?lead=$LEAD_MINUTES&grace=$GRACE_MINUTES" <<< "Authorization: Bearer $CK_CONTEST_MODE_TOKEN") || {
   echo "the Hub did not answer: size kept"
   exit 1
 }
@@ -29,7 +29,7 @@ else
   exit 1
 fi
 
-az login --identity --client-id "$AZURE_CLIENT_ID" --output none
+az login --identity --username "$AZURE_CLIENT_ID" --output none
 az extension add --name containerapp --only-show-errors
 # A container app that has min replicas 0 may leave the field out.
 have=$(az containerapp show --resource-group "$RESOURCE_GROUP" --name "$HUB_APP" --output tsv \
