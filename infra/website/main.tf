@@ -12,7 +12,8 @@ data "azurerm_resource_group" "this" {
 }
 
 resource "azurerm_storage_account" "site" {
-  name                            = "${var.name}${random_string.suffix.result}"
+  # Microsoft's naming convention (st<workload><env><region><instance>); legacy_names keeps the older suffixed name.
+  name                            = var.legacy_names ? "${var.name}${random_string.suffix.result}" : "st${var.name}${var.environment}${var.region_code}001"
   resource_group_name             = data.azurerm_resource_group.this.name
   location                        = data.azurerm_resource_group.this.location
   account_tier                    = "Standard"
