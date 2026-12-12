@@ -58,3 +58,51 @@ run "no_worker_without_a_public_name" {
     error_message = "Without a public name nothing is made in Cloudflare."
   }
 }
+
+run "microsoft_names_put_environment_and_region_in_the_storage_name" {
+  command = plan
+
+  variables {
+    environment = "dev"
+    region_code = "plc"
+  }
+
+  assert {
+    condition     = azurerm_storage_account.site.name == "stckwebdevplc001"
+    error_message = "The develop storage must be named stckwebdevplc001."
+  }
+}
+
+run "legacy_names_keep_the_suffixed_storage_name" {
+  command = plan
+
+  # The random suffix is only known after apply: pin it for the plan.
+  override_resource {
+    target          = random_string.suffix
+    override_during = plan
+    values = {
+      result = "abcde"
+    }
+  }
+
+  variables {
+    legacy_names = true
+  }
+
+  assert {
+    condition     = azurerm_storage_account.site.name == "ckwebabcde"
+    error_message = "Legacy names are the name plus a five-character suffix."
+  }
+}
+
+run "a_storage_name_over_24_characters_is_refused" {
+  command = plan
+
+  variables {
+    name        = "abcdefghijklmn"
+    environment = "prod"
+    region_code = "abcd"
+  }
+
+  expect_failures = [azurerm_storage_account.site]
+}

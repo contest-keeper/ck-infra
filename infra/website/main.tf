@@ -31,6 +31,14 @@ resource "azurerm_storage_account" "site" {
   identity {
     type = "SystemAssigned"
   }
+
+  lifecycle {
+    # Azure refuses storage names over 24 characters; fail at plan time instead of mid-apply.
+    precondition {
+      condition     = length(var.legacy_names ? "${var.name}xxxxx" : "st${var.name}${var.environment}${var.region_code}001") <= 24
+      error_message = "The storage name would be longer than 24 characters: shorten name or region_code."
+    }
+  }
 }
 
 resource "azurerm_storage_account_static_website" "site" {

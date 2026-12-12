@@ -65,6 +65,7 @@ variable "environment" {
   type        = string
   default     = "dev"
 
+  # Microsoft's environment abbreviations only, so every name reads the same way.
   validation {
     condition     = contains(["dev", "test", "prod"], var.environment)
     error_message = "Use dev, test or prod."
@@ -76,6 +77,7 @@ variable "region_code" {
   type        = string
   default     = ""
 
+  # Storage names allow only lowercase letters and digits, and at most 24 characters in total.
   validation {
     condition     = can(regex("^[a-z]{0,4}$", var.region_code))
     error_message = "Use up to 4 lowercase letters."
