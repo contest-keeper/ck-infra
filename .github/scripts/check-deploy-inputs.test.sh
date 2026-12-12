@@ -11,25 +11,28 @@ run() {
   if [ "$got" != "$expect" ]; then echo "FAIL: $label (expected $expect, got $got)"; failed=1; fi
 }
 
-prod=(ENVIRONMENT=production HAS_SIGNING_KEY=true TF_VAR_custom_domain=hub.example.org
+keys=(HAS_SIGNING_KEY=true HAS_REGISTRY_TOKEN=true)
+prod=(ENVIRONMENT=production "${keys[@]}" TF_VAR_custom_domain=hub.example.org
   TF_VAR_mail_domain=mail.example.org TF_VAR_cloudflare_zone_id=0123456789abcdef0123456789abcdef
   TF_VAR_alert_email=ops@example.org)
 
-run ok   "develop sha tag"            ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab
+run ok   "develop sha tag"            "${keys[@]}" ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab
 run ok   "production release"         "${prod[@]}" IMAGE_TAG=0.2.0
 run ok   "production prerelease"      "${prod[@]}" IMAGE_TAG=1.0.0-rc.1
 run ok   "production prerelease dash" "${prod[@]}" IMAGE_TAG=1.0.0-rc-1
 run fail "production sha tag"         "${prod[@]}" IMAGE_TAG=sha-0123456789ab
 run fail "production develop tag"     "${prod[@]}" IMAGE_TAG=develop
-run fail "empty tag"                  ENVIRONMENT=develop IMAGE_TAG=
+run fail "empty tag"                  "${keys[@]}" ENVIRONMENT=develop IMAGE_TAG=
 # shellcheck disable=SC2016 # the hostile values are meant to stay literal
-run fail "command substitution"       ENVIRONMENT=develop 'IMAGE_TAG=$(id)'
+run fail "command substitution"       "${keys[@]}" ENVIRONMENT=develop 'IMAGE_TAG=$(id)'
 # shellcheck disable=SC2016
-run fail "backtick"                   ENVIRONMENT=develop 'IMAGE_TAG=`id`'
-run fail "quote and semicolon"        ENVIRONMENT=develop 'IMAGE_TAG=x"; echo pwned; "'
-run fail "space"                      ENVIRONMENT=develop 'IMAGE_TAG=a b'
-run fail "newline"                    ENVIRONMENT=develop "IMAGE_TAG=$(printf 'a\nb')"
-run fail "too long"                   ENVIRONMENT=develop "IMAGE_TAG=$(printf 'a%.0s' $(seq 1 129))"
+run fail "backtick"                   "${keys[@]}" ENVIRONMENT=develop 'IMAGE_TAG=`id`'
+run fail "quote and semicolon"        "${keys[@]}" ENVIRONMENT=develop 'IMAGE_TAG=x"; echo pwned; "'
+run fail "space"                      "${keys[@]}" ENVIRONMENT=develop 'IMAGE_TAG=a b'
+run fail "newline"                    "${keys[@]}" ENVIRONMENT=develop "IMAGE_TAG=$(printf 'a\nb')"
+run fail "too long"                   "${keys[@]}" ENVIRONMENT=develop "IMAGE_TAG=$(printf 'a%.0s' $(seq 1 129))"
+run fail "develop without key"          "${keys[@]}" ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab HAS_SIGNING_KEY=false
+run fail "develop without registry token" "${keys[@]}" ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab HAS_REGISTRY_TOKEN=false
 run fail "production without key"     "${prod[@]}" IMAGE_TAG=0.2.0 HAS_SIGNING_KEY=false
 run fail "production without domain"  "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_custom_domain=
 run fail "production without mail"    "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_mail_domain=
