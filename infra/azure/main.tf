@@ -20,6 +20,8 @@ locals {
     ingress_identity = var.legacy_names ? "id-${local.base}-ingress" : "id-${var.name}-ingress-${var.environment}-001"
     hub_app          = var.legacy_names ? "ca-${local.base}" : "ca-${var.name}-hub-${var.environment}-001"
     ingress_app      = var.legacy_names ? "ca-${local.base}-in" : "ca-${var.name}-ingress-${var.environment}-001"
+    scaler_identity  = var.legacy_names ? "id-${local.base}-scaler" : "id-${var.name}-scaler-${var.environment}-001"
+    scaler_job       = var.legacy_names ? "caj-${local.base}-scaler" : "caj-${var.name}-scaler-${var.environment}-001"
     service_bus      = var.legacy_names ? "sb-${local.base}" : "sbns-${local.base}"
     communication    = var.legacy_names ? "cs-${local.base}" : "acs-${local.base}"
   }
@@ -213,6 +215,7 @@ resource "time_sleep" "hub_roles" {
     secret_roles = join(",", concat(
       azurerm_role_assignment.hub_config_signing_key[*].id,
       azurerm_role_assignment.hub_ingress_secret[*].id,
+      azurerm_role_assignment.hub_contest_mode_token[*].id,
       azurerm_role_assignment.hub_mail_key[*].id,
       [azurerm_role_assignment.hub_secret_key.id],
     ))
@@ -341,6 +344,17 @@ resource "azurerm_container_app" "hub" {
     }
   }
 
+  # What the contest-mode job reads /api/v1/contest-mode with (contest_mode.tf).
+  dynamic "secret" {
+    for_each = local.contest_mode ? [1] : []
+
+    content {
+      name                = "contest-mode-token"
+      key_vault_secret_id = azurerm_key_vault_secret.contest_mode_token[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
+    }
+  }
+
   # The image is private, so Azure signs in to ghcr.io with a token that can only read packages. It is still a
   # plain Container App secret (and so in the state): moving it to the Key Vault waits until a develop deploy
   # shows that Container Apps pulls with a Key Vault reference.
@@ -382,6 +396,19 @@ resource "azurerm_container_app" "hub" {
   depends_on = [
     time_sleep.hub_roles,
   ]
+
+  # The contest-mode job sets the Hub's cpu, memory and min replicas (contest_mode.tf), so Terraform must not set
+  # them back on the next deploy. Always ignored, because ignore_changes cannot depend on a variable. They are
+  # still used when the app is first made. To change the normal size afterwards, change hub_cpu, hub_memory and
+  # min_replicas (the contest-mode job applies them when no contest is near), or run `az containerapp update`
+  # by hand where contest mode is off.
+  lifecycle {
+    ignore_changes = [
+      template[0].min_replicas,
+      template[0].container[0].cpu,
+      template[0].container[0].memory,
+    ]
+  }
 
   # One copy only: login lockouts are counted in the Hub's memory.
   template {
@@ -460,6 +487,15 @@ resource "azurerm_container_app" "hub" {
         content {
           name        = "CK_INGRESS_SECRET"
           secret_name = "ingress-secret"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.contest_mode ? [1] : []
+
+        content {
+          name        = "CK_CONTEST_MODE_TOKEN"
+          secret_name = "contest-mode-token"
         }
       }
 
