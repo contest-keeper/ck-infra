@@ -44,8 +44,8 @@ run "enabled_makes_a_job_with_its_own_narrow_identity" {
     error_message = "The job runs every 5 minutes."
   }
   assert {
-    condition     = length(azurerm_role_definition.contest_scaler[0].permissions[0].actions) == 3
-    error_message = "The job role has the three read and write actions and nothing else (its scope, the Hub app, is not known before apply)."
+    condition     = azurerm_role_assignment.scaler_hub_app[0].role_definition_name == "Container Apps Contributor"
+    error_message = "The job gets the narrow built-in role on the Hub app."
   }
   assert {
     condition     = azurerm_user_assigned_identity.contest_scaler[0].name != azurerm_user_assigned_identity.hub.name

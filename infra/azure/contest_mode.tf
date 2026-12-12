@@ -55,32 +55,14 @@ resource "azurerm_role_assignment" "scaler_contest_mode_token" {
   principal_id         = azurerm_user_assigned_identity.contest_scaler[0].principal_id
 }
 
-# No built-in role reads and updates one container app and nothing else (Contributor is too wide even on the app: it
-# also lists secrets and deletes). So a custom role, assignable on the Hub app only.
-resource "azurerm_role_definition" "contest_scaler" {
-  count = local.contest_mode ? 1 : 0
-
-  name        = "${local.base}-contest-scaler"
-  scope       = azurerm_container_app.hub.id
-  description = "Reads the Hub container app and changes its size. Nothing else."
-
-  permissions {
-    actions = [
-      "Microsoft.App/containerApps/read",
-      "Microsoft.App/containerApps/write",
-      "Microsoft.App/containerApps/revisions/read",
-    ]
-  }
-
-  assignable_scopes = [azurerm_container_app.hub.id]
-}
-
+# Container Apps Contributor is the narrowest built-in role that updates an app, and it is given on the Hub app alone,
+# not the resource group. (A custom role would need rights the deploy identity does not have.)
 resource "azurerm_role_assignment" "scaler_hub_app" {
   count = local.contest_mode ? 1 : 0
 
-  scope              = azurerm_container_app.hub.id
-  role_definition_id = azurerm_role_definition.contest_scaler[0].role_definition_resource_id
-  principal_id       = azurerm_user_assigned_identity.contest_scaler[0].principal_id
+  scope                = azurerm_container_app.hub.id
+  role_definition_name = "Container Apps Contributor"
+  principal_id         = azurerm_user_assigned_identity.contest_scaler[0].principal_id
 }
 
 # Writing the app sends its identity list along, which Azure allows only to a caller who may assign that identity.

@@ -42,6 +42,6 @@ if [ "$same" = yes ]; then
   exit 0
 fi
 echo "size $have -> $want"
-set -- $want
+read -r cpu memory min_replicas <<< "$want"
 az containerapp update --resource-group "$RESOURCE_GROUP" --name "$HUB_APP" \
-  --cpu "$1" --memory "$2" --min-replicas "$3" --output none
+  --cpu "$cpu" --memory "$memory" --min-replicas "$min_replicas" --output none
