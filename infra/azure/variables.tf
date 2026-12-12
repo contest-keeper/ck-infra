@@ -20,6 +20,17 @@ variable "environment" {
   }
 }
 
+variable "region_code" {
+  description = "Short region code in resource names, for example plc for Poland Central. Empty: no region part. Changing it renames, so deletes and remakes, every resource."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[a-z]{0,4}$", var.region_code))
+    error_message = "Use up to 4 lowercase letters."
+  }
+}
+
 variable "legacy_names" {
   description = "Keep the resource names made before the Microsoft naming convention (they end in a random suffix). Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus namespace or Container App: a different name deletes the resource and makes a new one, with its data lost. An environment that already exists keeps this on until it is moved on purpose."
   type        = bool
