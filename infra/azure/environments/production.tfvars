@@ -36,7 +36,3 @@ mail_dmarc_policy = "quarantine"
 # Idle it stays inside the free tier; a full month at 4000 would cost about 260 USD, far past monthly_budget. Switching
 # an existing database from manual needs `az cosmosdb sql database throughput migrate` first (see variables.tf).
 cosmos_autoscale_max_throughput = 4000
-# The Sweden group rg-ckhub (old vault and storage) must live until the data is copied, so Poland gets its own group with
-# the Microsoft name. Make it with: ENV_GROUP=rg-ckhub-prod-plc-001 STATE_GROUP=rg-ckhub-tfstate-prod-plc-001
-# bash bootstrap.sh production polandcentral. The website stack below uses the same group.
-resource_group_name = "rg-ckhub-prod-plc-001"
