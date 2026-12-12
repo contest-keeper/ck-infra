@@ -8,3 +8,5 @@ name = "ckwebprod"
 legacy_names = false
 environment  = "prod"
 region_code  = "plc"
+# The Poland group of the Hub stack (made by bootstrap.sh with ENV_GROUP, see infra/azure/environments/production.tfvars).
+resource_group_name = "rg-ckhub-prod-plc-001"
