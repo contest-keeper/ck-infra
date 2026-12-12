@@ -1,10 +1,15 @@
 # Production: the Hub and the proxy in front of it are always on, both at the smallest size. Names and domains are
 # not set here: the names default in variables.tf and the domains come from the GitHub environment variables
 # HUB_DOMAIN and MAIL_DOMAIN (see deploy.yml).
-# Names made before the Microsoft naming convention. Taking legacy_names out renames, so deletes and remakes,
-# the Cosmos account, Key Vault, storage, Service Bus and Container Apps with their data (see variables.tf).
-legacy_names = true
+# Microsoft naming convention in Poland Central (owner decision, same as develop): names are <type>-ckhub-prod-plc-001,
+# for example kv-ckhub-prod-plc-001 (21 of 24 characters) and stckhubprodplc001 (17 of 24). The region is the one of the
+# resource group bootstrap.sh makes, so bootstrap production with polandcentral first. Production before this change
+# (swedencentral, names ending in sgtzn) is deleted and remade, with its data.
+# Only one Cosmos account per subscription gets the free tier (free_tier_enabled in cosmos.tf): the old Sweden account
+# must be gone before the new one is created, or the apply fails.
+legacy_names = false
 environment  = "prod"
+region_code  = "plc"
 # D6: production never sleeps. min_replicas and ingress_min_replicas stay at 1, so nobody lowers them to save
 # money (about 11-13 USD a month is accepted, budget 15). tests/production_never_sleeps.tftest.hcl fails if one is below 1.
 min_replicas = 1
