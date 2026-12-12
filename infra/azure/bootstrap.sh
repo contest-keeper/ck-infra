@@ -36,9 +36,13 @@ deploy_repos=("ck-hub" "ck-infra" "ck-forge" "ck-website")
 # The workflow that only uploads files (publish-download.yml, called by ck-forge) gets an identity of its own with no
 # Contributor role, so a compromised publish job cannot read secrets or change resources.
 publish_repos=("ck-forge")
-state_group="rg-ckhub-tfstate"
-# The subscription is the environment, so the group has the same name in each (must match variables.tf).
-env_group="rg-ckhub"
+# The subscription is the environment, so both groups have the same names in each (must match variables.tf). A move to
+# another region while the old group still exists needs a new name: ENV_GROUP=rg-ckhub-prod-plc-001
+# STATE_GROUP=rg-ckhub-tfstate-prod-plc-001 bash bootstrap.sh production polandcentral (and the same name in the
+# environment's tfvars as resource_group_name).
+state_group="${STATE_GROUP:-rg-ckhub-tfstate}"
+env_group="${ENV_GROUP:-rg-ckhub}"
+[[ "$state_group" =~ ^[A-Za-z0-9._-]{1,90}$ && "$env_group" =~ ^[A-Za-z0-9._-]{1,90}$ ]] || { echo "Unsafe group name." >&2; exit 1; }
 
 subscription_id=$(az account show --query id -o tsv)
 tenant_id=$(az account show --query tenantId -o tsv)
@@ -225,7 +229,7 @@ done
 
 # The state holds every secret of the environment, and a Contributor (the deploy identity) could otherwise delete it
 # with its group. A Contributor cannot remove a lock (that needs Owner or User Access Administrator). To change the
-# group yourself, run `az lock delete --name keep-state --resource-group rg-ckhub-tfstate` first.
+# group yourself, run `az lock delete --name keep-state --resource-group <the state group>` first.
 lock_state
 
 cat <<EOF
