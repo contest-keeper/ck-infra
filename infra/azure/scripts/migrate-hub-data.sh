@@ -8,17 +8,32 @@
 # script finds EVERY object of exactly that shape whose kid is in the old key, unwraps it with the old key, wraps
 # the same bytes with the new key and swaps kid+value. Blobs are encrypted with those data keys, so they copy as is.
 #
-# RUN ORDER (production move, with downtime)
-#   1. Apply the new environment's Terraform (new vault with org-data-kek, empty Cosmos container, empty storage).
-#      The Hub in the new environment stays at 0 replicas / not yet pointed at by DNS.
-#   2. Rehearse: run this script with --dry-run against the live old side (no downtime, writes nothing).
-#   3. Start of downtime: stop the old Hub (min and max replicas 0) so nothing writes any more.
-#   4. Run this script without --dry-run. It refuses a target container that already holds documents.
-#   5. Read the verification lines at the end (document ids match, no old key left, sample unwraps agree, blob
+# RUN ORDER A (production move, Cosmos free tier: a subscription allows ONE free-tier account, so the old Cosmos account
+# must be deleted before Terraform creates the new one; the old Key Vault and storage stay alive for the copy)
+#   1. Rehearse the export: --export-only into a scratch directory against the live old side (reads only, no downtime;
+#      delete the scratch dump afterwards). The import cannot be rehearsed yet: the new vault does not exist.
+#   2. Start of downtime: stop the old Hub (min and max replicas 0) so nothing writes any more.
+#   3. Export: --export-only --old-cosmos A --dump DIR writes DIR/documents.jsonl and DIR/MANIFEST (count and sha256),
+#      after reading the data twice and comparing the document ids. Make 2 copies of DIR (the dump holds personal data
+#      and is the only copy of the documents once step 4 is done; keep it private and delete it at the end).
+#   4. The owner confirms, then the old Cosmos account is deleted. Keep the old Key Vault (it unwraps the keys) and storage.
+#   5. Apply the new environment's Terraform (new vault with org-data-kek, empty Cosmos container, empty storage).
+#      Production runs min_replicas 1 and the domain from HUB_DOMAIN, so this apply STARTS the new Hub on an empty
+#      database and moves DNS to its proxy. Right after the apply stop it (az containerapp update --min-replicas 0
+#      --max-replicas 0) and check the Cosmos container is still empty (the import refuses otherwise).
+#   6. Rehearse the import with --dry-run (checks the dump, the old key and the new key, writes nothing), then run it:
+#      --import-from DIR with --old-vault, --new-cosmos, --new-vault and the storage accounts (no --old-cosmos).
+#      Secrets made outside Terraform must be listed or they are lost: --secret hub-secret-key (Terraform made a new
+#      random one: the old value must win) --secret forge-update-key --secret forge-update-pubkey (ck-forge makes them
+#      only when missing; a new key would make installed copies refuse every update).
+#      It checks DIR against MANIFEST, rewraps the keys, upserts, copies blobs and secrets and verifies. It refuses a
+#      target container that already holds documents.
+#   7. Read the verification lines at the end (document ids match, no old key left, sample unwraps agree, blob
 #      counts and bytes agree, secret hashes agree). Any failure exits non-zero: fix it and re-run with
 #      --allow-nonempty (every step is an upsert or an overwrite, so a re-run is safe while the new Hub is off).
-#   6. Start the new Hub, check /health and a login, then switch DNS to it.
-#   7. Keep the old environment (Hub stopped, its key vault) for rollback until the new one has run a while.
+#   8. Start the new Hub (min and max replicas back to 1 and the tfvars max), check /health and a login.
+#   9. Keep the old Key Vault and storage (Hub stopped) for rollback until the new one has run a while.
+# One-shot mode (--old-cosmos and --new-cosmos together, no dump) still works when both Cosmos accounts exist at once.
 #
 # Caller needs: Cosmos DB Built-in Data Contributor (old: reader is enough; new: contributor), Key Vault Crypto User
 # on the old key (unwrap) and Crypto User on the new key (wrap) (Crypto Officer is more than enough), Key Vault
@@ -30,8 +45,10 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: migrate-hub-data.sh [--dry-run] [--allow-nonempty] [--skip-blobs] --old-cosmos A --new-cosmos B
-         --old-vault V --new-vault W [--old-storage S --new-storage T] [--database ckhub]
+usage: migrate-hub-data.sh --export-only --old-cosmos A --dump DIR [--database ckhub] [--old-container hub]
+                                [--old-subscription ID]
+       migrate-hub-data.sh [--dry-run] [--allow-nonempty] [--skip-blobs] (--old-cosmos A | --import-from DIR)
+         --new-cosmos B --old-vault V --new-vault W [--old-storage S --new-storage T] [--database ckhub]
          [--old-container hub] [--new-container hub] [--old-key org-data-kek] [--new-key org-data-kek]
          [--old-subscription ID] [--new-subscription ID] [--secret hub-secret-key]... [--sample 10]
 EOF
@@ -39,7 +56,7 @@ EOF
 }
 die() { echo "error: $*" >&2; exit 1; }
 
-DRY=0 NONEMPTY=0 BLOBS=1 DB=ckhub OC=hub NC=hub OKEY=org-data-kek NKEY=org-data-kek SAMPLE=10
+EXPORT_ONLY=0 DUMP='' IMPORT_FROM='' DRY=0 NONEMPTY=0 BLOBS=1 DB=ckhub OC=hub NC=hub OKEY=org-data-kek NKEY=org-data-kek SAMPLE=10
 OLD_COSMOS='' NEW_COSMOS='' OLD_VAULT='' NEW_VAULT='' OLD_ST='' NEW_ST='' OSUB='' NSUB=''
 SECRETS=()
 while [ $# -gt 0 ]; do
@@ -47,6 +64,7 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1; shift; continue ;;
     --allow-nonempty) NONEMPTY=1; shift; continue ;;
     --skip-blobs) BLOBS=0; shift; continue ;;
+    --export-only) EXPORT_ONLY=1; shift; continue ;;
   esac
   [ $# -ge 2 ] || usage
   case $1 in
@@ -56,14 +74,21 @@ while [ $# -gt 0 ]; do
     --database) DB=$2 ;; --old-container) OC=$2 ;; --new-container) NC=$2 ;;
     --old-key) OKEY=$2 ;; --new-key) NKEY=$2 ;; --sample) SAMPLE=$2 ;;
     --old-subscription) OSUB=$2 ;; --new-subscription) NSUB=$2 ;;
+    --dump) DUMP=$2 ;; --import-from) IMPORT_FROM=$2 ;;
     --secret) SECRETS+=("$2") ;;
     *) usage ;;
   esac
   shift 2
 done
 [ ${#SECRETS[@]} -gt 0 ] || SECRETS=(hub-secret-key)
-[ -n "$OLD_COSMOS" ] && [ -n "$NEW_COSMOS" ] && [ -n "$OLD_VAULT" ] && [ -n "$NEW_VAULT" ] || usage
-if [ "$BLOBS" = 1 ]; then [ -n "$OLD_ST" ] && [ -n "$NEW_ST" ] || usage; fi
+if [ "$EXPORT_ONLY" = 1 ]; then
+  [ -n "$OLD_COSMOS" ] && [ -n "$DUMP" ] && [ -z "$IMPORT_FROM" ] && [ "$DRY" = 0 ] || usage
+else
+  [ -n "$NEW_COSMOS" ] && [ -n "$OLD_VAULT" ] && [ -n "$NEW_VAULT" ] && [ -z "$DUMP" ] || usage
+  # Exactly one source of the documents: the live old account or a dump.
+  { [ -n "$OLD_COSMOS" ] && [ -z "$IMPORT_FROM" ]; } || { [ -z "$OLD_COSMOS" ] && [ -n "$IMPORT_FROM" ]; } || usage
+fi
+if [ "$BLOBS" = 1 ] && [ "$EXPORT_ONLY" = 0 ]; then [ -n "$OLD_ST" ] && [ -n "$NEW_ST" ] || usage; fi
 # Names go into URLs and az arguments: allow only what Azure names allow.
 for n in "$OLD_COSMOS" "$NEW_COSMOS" "$OLD_VAULT" "$NEW_VAULT" "$OLD_ST" "$NEW_ST" "$DB" "$OC" "$NC" "$OKEY" "$NKEY" "${SECRETS[@]}"; do
   [[ $n =~ ^[A-Za-z0-9-]*$ ]] || die "unsafe name: $n"
@@ -144,8 +169,39 @@ same_key() { # old_kid old_value new_kid new_value -> 0 if both unwrap to the sa
   [ -n "$a" ] && [ "$a" = "$b" ]
 }
 
-echo "== 1/6 export from $OLD_COSMOS/$OC"
-export_docs "$OLD_COSMOS" "$OC" "$W/old.jsonl" "SELECT * FROM c"
+if [ "$EXPORT_ONLY" = 1 ]; then
+  echo "== export from $OLD_COSMOS/$OC to $DUMP"
+  [ ! -e "$DUMP/documents.jsonl" ] || die "$DUMP/documents.jsonl exists: refusing to overwrite a dump, pick another directory"
+  mkdir -p "$DUMP"
+  export_docs "$OLD_COSMOS" "$OC" "$W/old.jsonl" "SELECT * FROM c"
+  # Second read of the ids only: a page lost on the way (or a write during the export) shows as a difference.
+  export_docs "$OLD_COSMOS" "$OC" "$W/ids2.jsonl" "SELECT c.pk, c.id FROM c"
+  N=$(wc -l <"$W/old.jsonl" | tr -d ' ')
+  [ "$N" -gt 0 ] || die "the container holds no documents: nothing to dump"
+  jq -es 'all(.[]; has("id") and has("pk"))' "$W/old.jsonl" >/dev/null || die "a document has no id or pk"
+  jq -r '.pk + "|" + .id' "$W/old.jsonl" | sort >"$W/ids.a"
+  jq -r '.pk + "|" + .id' "$W/ids2.jsonl" | sort >"$W/ids.b"
+  [ -z "$(uniq -d "$W/ids.a")" ] || die "duplicate pk|id in the export"
+  cmp -s "$W/ids.a" "$W/ids.b" || die "second read differs from the export: is the old Hub stopped? Nothing was written"
+  cp "$W/old.jsonl" "$DUMP/documents.jsonl"
+  echo "$N $(sha256sum "$W/old.jsonl" | cut -d' ' -f1)" >"$DUMP/MANIFEST"
+  [ "$(sha256sum "$DUMP/documents.jsonl" | cut -d' ' -f1)" = "$(cut -d' ' -f2 "$DUMP/MANIFEST")" ] || die "dump copy differs"
+  echo "EXPORTED: $N documents (ids verified by a second read) in $DUMP. Make 2 copies; the dump holds personal data."
+  exit 0
+fi
+
+if [ -n "$IMPORT_FROM" ]; then
+  echo "== 1/6 read the dump $IMPORT_FROM"
+  [ -s "$IMPORT_FROM/documents.jsonl" ] && [ -s "$IMPORT_FROM/MANIFEST" ] || die "$IMPORT_FROM has no documents.jsonl and MANIFEST"
+  cp "$IMPORT_FROM/documents.jsonl" "$W/old.jsonl"
+  read -r want_n want_sha <"$IMPORT_FROM/MANIFEST"
+  [ "$(wc -l <"$W/old.jsonl" | tr -d ' ')" = "$want_n" ] && [ "$(sha256sum "$W/old.jsonl" | cut -d' ' -f1)" = "$want_sha" ] \
+    || die "the dump does not match its MANIFEST (count or sha256): it is damaged, use the other copy"
+  echo "  $want_n documents, sha256 matches the MANIFEST"
+else
+  echo "== 1/6 export from $OLD_COSMOS/$OC"
+  export_docs "$OLD_COSMOS" "$OC" "$W/old.jsonl" "SELECT * FROM c"
+fi
 OLD_N=$(wc -l <"$W/old.jsonl" | tr -d ' ')
 
 echo "== 2/6 find wrapped keys"
