@@ -1,10 +1,10 @@
 # Keeper Hub on Azure
 
-Two environments, each in its own resource group, with its own state, database and Azure identity:
+Two environments, each in its own Azure subscription, with its own state, database and Azure identity. The resource group has the same name (`rg-ckhub`) in both, because the subscription is the environment:
 
 | Environment | Resource group | Runs | Deployed |
 |---|---|---|---|
-| `develop` | `rg-ckhub-dev` | the newest `develop` build (`:sha-<commit>`), sleeps when idle | automatically after every merge to `develop` |
+| `develop` | `rg-ckhub` | the newest `develop` build (`:sha-<commit>`), sleeps when idle | automatically after every merge to `develop` |
 | `production` | `rg-ckhub` | a released version (`:0.2.0`), always on | automatically after every Hub release, once you approve it |
 
 What each one contains:
@@ -12,12 +12,14 @@ What each one contains:
 | Resource | Why |
 |---|---|
 | Container App + environment | Runs the Hub image. Azure gives it an `https://....azurecontainerapps.io` address with its own certificate. One copy at most: the Hub counts login lockouts in memory. |
-| Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
-| Key Vault | The vault for the Hub's secrets. The Container App reaches it and the storage account through its own managed identity (`id-...`), which has only: Key Vault Secrets User on the vault, Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
+| Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Develop and production scale automatically up to 4000 RU/s (`cosmos_autoscale_max_throughput`); an environment without that value keeps a manual 1000 RU/s. Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
+| Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity) and the secrets of the Hub and the proxy: the settings signing key, the proxy's secret and the mail key ([`secrets.tf`](../infra/azure/secrets.tf)). Terraform writes those with write-only values, so its state never holds them. The Hub has no role on the vault: it may read only its own three secrets, use the key `org-data-kek` (wrap and unwrap only; it wraps the organisations' data keys and the stick secrets), and the proxy may read only its own one secret. The deploy identity holds Key Vault Crypto Officer on the vault to make that key, so `bootstrap.sh` must be run again before the deploy that adds it. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
 | Log Analytics workspace | The Hub's logs (30 days). |
 
-Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier),
-5 to 10 EUR for a Container App kept on, almost nothing for one that sleeps. Check the Azure pricing page for today's numbers.
+Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier).
+Autoscale bills each hour above 1000 RU/s at 1.5 times the manual price: nothing when idle, about 260 USD for a whole
+month at 4000 RU/s (list price, the same in Germany West Central and East US).
+A Container App kept on costs 5 to 10 EUR, almost nothing for one that sleeps. Check the Azure pricing page for today's numbers.
 
 ## How a change reaches Azure
 
@@ -29,6 +31,10 @@ Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per s
    approval in the `production` environment.
 
 The version is never typed by hand. Rolling back is running **Deploy to Azure** with an older version.
+
+**When a change needs the bootstrap.** The deploy identity may hand out only the roles listed in `infra/azure/bootstrap.sh`, and a change to that script takes effect only when a person with Azure rights runs it again for each environment. A Terraform role assignment for a role that is not in the list fails the apply with a 403. Two checks guard this on every pull request: `check-bootstrap-roles.sh` fails when Terraform assigns a role that `bootstrap.sh` does not list, and a pull request that changes `bootstrap.sh` gets the label `needs-bootstrap`. Run `bootstrap.sh` for develop and production, then merge it, never the other way round. To drop a role, do it in two pull requests: first remove the Terraform assignment and let it deploy, then remove the role from `bootstrap.sh`; the other order leaves the deploy identity unable to delete the assignment.
+
+**When a change switches the Cosmos database between manual and autoscale.** The azurerm provider does not make that switch ("not supported via Terraform"); an apply that tries fails without deleting anything. Before the first deploy that carries the change, someone with Azure rights runs, for that environment, `az cosmosdb sql database throughput migrate --subscription <subscription> -g rg-ckhub -a <cosmos account> -n ckhub -t autoscale` (or `-t manual` to go back). The apply then only sets the maximum (`cosmos_autoscale_max_throughput`). For develop run it before the next ck-hub Develop deploy after the merge; for production before approving the production deploy.
 
 ## One-time setup
 
@@ -55,8 +61,17 @@ admin rights on the GitHub organization.
    `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
+   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Storage Blob
+   Data Contributor and Reader on the whole group, so it can read, write and delete blobs in every container of the
+   group, recordings included; it has no Contributor and cannot change roles) that the publish workflow uses when
+   `AZURE_PUBLISH_CLIENT_ID_<ENV>` is set, and puts a `CanNotDelete` lock on the state group. To change that group
+   yourself, remove the lock first (`az lock delete --name keep-state --resource-group rg-ckhub-tfstate`); a run with
+   `REMOVE_OLD_STATE_ROLE=1` takes it off and puts it back by itself. After a manual change, put it back with
+   `az lock create --name keep-state --lock-type CanNotDelete --resource-group rg-ckhub-tfstate --notes "Terraform state of Keeper Hub (bootstrap.sh)"`:
+   until then the state group, which holds the environment's secrets, can be deleted.
+
 3. **Set the GitHub variables** the script prints (`gh variable set ...`, organization level). They are
-   identifiers, not secrets.
+   identifiers, not secrets. That includes `AZURE_PUBLISH_CLIENT_ID_<ENV>`; without it the publish workflow keeps using the deploy identity.
 
 4. **Make the Hub image public.** On GitHub: the organization's Packages, `ck-hub`, Package settings, change
    visibility to public, so Azure can pull it without a stored token. (It is open source; nothing secret is in the
@@ -90,6 +105,38 @@ Not verified against Azure yet. Running `/ck-hub create-user` inside the contain
 verified either: the password prompt needs a terminal.
 
 Then, as an owner or admin of an organization, tell the Hub about your sticks from Keeper Forge (`ck-forge registry push --hub <address> --user you@example.org`).
+
+## Resource names
+
+Names follow Microsoft's Cloud Adoption Framework convention, `<type>-<workload>-<environment>-<instance>`, with the
+abbreviations of its [resource-abbreviations table](https://learn.microsoft.com/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations).
+The workload is `ckhub`, the environment `dev` or `prod` (the `environment` variable) and the instance `001`. For `dev`:
+
+| Resource | Name |
+|---|---|
+| Key Vault | `kv-ckhub-dev-001` |
+| Cosmos DB account | `cosmos-ckhub-dev-001` |
+| Service Bus namespace | `sbns-ckhub-dev-001` |
+| Container Apps environment | `cae-ckhub-dev-001` |
+| Container Apps (Hub, proxy) | `ca-ckhub-hub-dev-001`, `ca-ckhub-ingress-dev-001` |
+| Managed identities | `id-ckhub-hub-dev-001`, `id-ckhub-ingress-dev-001`, `id-ckhub-publish-dev-001` |
+| Log Analytics workspace | `log-ckhub-dev-001` |
+| Communication Services | `acs-ckhub-dev-001` |
+| Storage account (downloads) | `stckhubdev001` (no dashes: storage names cannot have them) |
+
+The email service (`ecs-...`), the alerts and the budget have no entry in Microsoft's table and keep their prefix with
+the same ending.
+
+**Environments that already exist keep the names they were made with**, which end in a random suffix (`ca-ckhub-i2s17`).
+Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus namespace or Container App: a new name
+deletes the resource and makes another, and the data in it is lost. `develop.tfvars` and `production.tfvars` therefore set
+`legacy_names = true`, and a test fails if that path stops giving today's names. Moving an environment is a decision of its
+own: copy what must survive (the Cosmos data, the Key Vault secrets including the update key), take `legacy_names` out, and
+change what names the old resources (the `CK_IMAGE_DOWNLOAD_ACCOUNT` variable, the DNS records the plan shows).
+The plan will not go through while the `prevent_destroy` guards stand: they are on the Cosmos account (`cosmos.tf`), the Key
+Vault and the downloads storage account (`main.tf`) and the Service Bus namespace (`queue.tf`, when `outage_queue` is on).
+Take them out in a branch for the move only, and put them back in the next change, once the new resources exist and the
+old ones are gone.
 
 ## A name of your own for the Hub
 
@@ -128,7 +175,7 @@ deploy. Read the values with `terraform output custom_domain_target` (the CNAME'
 ## Running in an environment that already exists
 
 `shared_environment_name` and `shared_environment_resource_group` in the tfvars make the Hub join an existing
-Container Apps environment instead of making one (develop joins `kc-dash-env`). Terraform only reads that
+Container Apps environment instead of making one (develop once joined `kc-dash-env`; no environment file in this repository sets it today, so the Hub makes its own). Terraform only reads that
 environment; it never changes or deletes it. The Hub's own environment and log workspace are not made, and
 its logs go to the shared environment's workspace.
 
@@ -199,8 +246,9 @@ What a deploy then does, in order: makes the Email Communication Service, the se
 Service; makes the four records Azure asks for in Cloudflare (an ownership TXT, an SPF TXT and two DKIM CNAMEs);
 waits a minute; starts the four verifications with `az rest` and waits, at most ten minutes, until all are
 `Verified`; links the domain to the Communication Service; and gives the Container App the endpoint, the sender and
-the access key. The key is a Container App secret and reaches the Hub only as the environment variable
-`CK_ACS_KEY`. It is also in the Terraform state, which is private.
+the access key. The key is a Key Vault secret (`mail-key`) that the Container App reads with the Hub's identity, and
+reaches the Hub only as the environment variable `CK_ACS_KEY`. Azure reports it on the Communication Service itself,
+so it is also in the Terraform state, which is private.
 
 To look at a verification by hand:
 
@@ -210,6 +258,35 @@ az rest --method get --url "https://management.azure.com$(terraform output -raw 
 
 Mail is sent per mail, a fraction of a cent each, with no fixed fee. A mail that cannot be sent is logged by the Hub
 with its error and dropped; look in the Container App's console log.
+
+## Optional settings
+
+All are off until set, and none changes a running environment by itself. Set them in the environment's tfvars file (they
+are not secrets).
+
+| Variable | What it does |
+|---|---|
+| `alert_email` | In production the deploy passes the GitHub environment variable `ALERT_EMAIL` and warns in the deploy log ("ALERT_EMAIL not set: production alerts are off") when it is empty, because then there are no alerts. Makes `alerts.tf`: an action group that mails this address, and metric alerts for 5xx answers of the Hub and the proxy, queue dead letters and backlog, Cosmos DB 429 and storage egress (`alert_egress_gb_per_hour`, default 2 GB an hour). There is no restart alert: Azure's `RestartCount` is a lifetime counter. |
+| `mail_dmarc_policy`, `mail_dmarc_report_address` | Publishes `_dmarc.<mail_domain>` with strict alignment and this policy (`none`, `quarantine`, `reject`). Start with `quarantine`. Leave empty on a domain that already has a DMARC record. Clearing it later, once Terraform has made or adopted the record, plans to delete `_dmarc.<mail_domain>` and the domain has no DMARC policy until the setting is restored; to keep the record in Cloudflare without Terraform, remove it from the state first (`terraform state rm`). |
+| `recordings_max_age_days` | A storage rule that deletes blobs under `recordings/` after this many days: a backstop for the Hub's own clean-up. Set it above the longest retention an organizer can choose. The `recordings` container is in the downloads storage account, whose blob soft delete keeps every deleted blob, expired recordings included, recoverable for `soft_delete_days` (14 by default, 1 in develop) before it is gone for good. |
+| `soft_delete_days` | How long a deleted or replaced blob, and a deleted container, in the downloads account can be restored. Default 14; `develop.tfvars` sets 1 so replaced images and installers stop costing money after a day. Production does not set it. A change applies to later deletions only: blobs already soft-deleted keep the expiry they were given. |
+| `log_daily_quota_gb` | Daily cap of the log workspace; applies only when the Hub makes its own workspace (`shared_environment_name` empty), not in a shared environment. Past it Azure drops logs for the rest of the day, Key Vault audit events included. |
+| `monthly_budget` | A budget that mails the owners and contributors of the group. It warns a day late and stops nothing. `alert_email` only adds selected metric alerts (5xx, queue, Cosmos 429, egress): a partial warning, since costs can pass the budget without crossing any of those thresholds. |
+
+## How long the infrastructure keeps data
+
+What Terraform keeps, and for how long. The privacy notice and the records of processing quote these figures, so change
+them together. `tests/retention.tftest.hcl` guards the two that a realistic edit could break.
+
+| Where | What | How long |
+|---|---|---|
+| Cosmos DB | Everything the Hub stores: contests, events, handles | Terraform sets no expiry: the Hub deletes by the retention an organiser sets (up to 365 days). |
+| Cosmos DB backup | Continuous backup | 7 days of history, then it is gone (`backup.tftest.hcl`). |
+| Recordings container | Screen recordings and snapshots | Until the Hub deletes them. Storage has a backstop rule only when `recordings_max_age_days` is set: not in production, 3 days in develop. In production it must stay unset or at least 365, or storage deletes recordings the Hub still keeps. |
+| Downloads storage, soft delete | A deleted or replaced blob, and a deleted container | `soft_delete_days`: 14 days in production (the default), 1 day in develop. Do not lower it in production: it is the way back from a mistaken or malicious delete. |
+| Service Bus queue `reports` | What sticks sent while the Hub could not take it | 14 days, then the message is dead-lettered (an alert fires, when `alert_email` is set). Dead letters have no expiry: someone has to read and delete them. |
+| Log Analytics | The Hub's and the proxy's console logs, Key Vault audit events | 30 days. A daily cap (`log_daily_quota_gb`) drops logs past it. |
+| Key Vault | Deleted secrets and keys | 30 days, then purged; purge protection is on, so nobody can purge sooner. |
 
 ## Deploying from your own PC instead
 
@@ -231,6 +308,11 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
   (`storage self-test: ... accepts the links`). Rollback: revert the change that removed `CK_DOWNLOAD_KEY` and deploy.
   Terraform's `moved` blocks stay until a plan against every environment's state shows nothing to move (the
   production environment has not been deployed yet, so it cannot be checked from here).
+- **Public endpoints, Entra-only keys.** Key Vault, Cosmos DB, both storage accounts and Service Bus answer on public
+  addresses: Container Apps on the Consumption plan have no stable outgoing address to allow-list, and Service Bus
+  Basic has no network rules. What guards them is that account keys are off (Cosmos, storage, Service Bus) or kept
+  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Storage Blob Data Contributor and Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
+  mail service is the exception; it lives in a Container App secret and in the state.
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
 - **Updating the Hub** is running the workflow with a new version. Rolling back is running it with the old one.
@@ -240,4 +322,4 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
   messages waiting in the queue. The Key Vault (`azurerm_key_vault.this`) and the downloads storage account
   (`azurerm_storage_account.downloads`), both in `infra/azure/main.tf`, have `prevent_destroy` too: remove their
   `lifecycle` blocks as well, which deletes the secrets and the recordings kept there. Keep all of these safeguards
-  for ordinary deployments. The Key Vault has purge protection, so its name stays reserved for 30 days.
+  for ordinary deployments. If you added Azure locks on the data (`az lock create`), delete them first (`az lock delete`), or the destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.

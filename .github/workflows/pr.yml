@@ -13,16 +13,48 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: contest-keeper/.github/.github/workflows/common-ci.yml@8fbe95f9a4f5d61ac65d8eb046f142b371db790e # main
+    uses: contest-keeper/.github/.github/workflows/common-ci.yml@91a3c18f38f2253a76bd9d892b30edefa5cbb4df # main
+  # A change to infra/azure/bootstrap.sh (the roles the deploy identity may hand out, the state setup) only takes effect
+  # when a person with Azure rights runs the script. Merging it before that run breaks the next deploy with a 403 (this
+  # happened with the Key Vault key roles). The label tells whoever merges to run bootstrap.sh first.
+  needs-bootstrap:
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Label the PR when bootstrap.sh changes
+        run: |
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
+          if grep -qxF 'infra/azure/bootstrap.sh' <<< "$files"; then
+            # The warning comes first: a read-only token (a fork) cannot label, and the log must still say it.
+            echo "::warning::bootstrap.sh changed: run it for develop and production before merging this PR (label needs-bootstrap)"
+            gh label create needs-bootstrap --repo "$REPO" --color d93f0b               --description "bootstrap.sh changed: run it before merging" 2> /dev/null || true
+            gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label needs-bootstrap || echo "::warning::could not add the label needs-bootstrap"
+          else
+            gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label needs-bootstrap 2> /dev/null || true
+          fi
   terraform:
     permissions:
       contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
+          terraform_wrapper: false
+      # Fail fast on formatting before restoring or saving the provider plugin cache.
+      - name: Run the script and configuration tests
+        run: for t in .github/scripts/*.test.sh; do bash "$t"; done
+      - run: terraform fmt -check -recursive
+        working-directory: infra
       - name: Set Terraform plugin cache directory
         run: |
           mkdir -p "$RUNNER_TEMP/tf-plugin-cache"
@@ -32,13 +64,33 @@ jobs:
           path: ${{ runner.temp }}/tf-plugin-cache
           key: tf-plugins-pr-linux-${{ hashFiles('infra/*/.terraform.lock.hcl') }}
           restore-keys: tf-plugins-pr-linux-
-      - run: terraform fmt -check -recursive
-        working-directory: infra
       - run: terraform init -backend=false -input=false
         working-directory: infra/azure
       - run: terraform validate
         working-directory: infra/azure
+      - name: Test the variable checks (providers are mocked, nothing leaves the runner)
+        run: terraform test
+        working-directory: infra/azure
+      # Only the terraform ruleset (unused variables, deprecated syntax, missing versions); it needs no download.
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - run: tflint --init && tflint --recursive --minimum-failure-severity=error
+        working-directory: infra
+        env:
+          TFLINT_CONFIG_FILE: ${{ github.workspace }}/.tflint.hcl
+      # Reports what the scanner finds in the log without failing: the known gaps (storage network rules, customer
+      # keys) are accepted for now. Raise exit-code to 1 once they are decided.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra
+          severity: HIGH,CRITICAL
+          exit-code: "0"
       - run: terraform init -backend=false -input=false
         working-directory: infra/website
       - run: terraform validate
+        working-directory: infra/website
+      - name: Test the Worker (providers are mocked, nothing leaves the runner)
+        run: terraform test
         working-directory: infra/website

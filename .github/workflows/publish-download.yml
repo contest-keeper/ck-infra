@@ -49,13 +49,16 @@ jobs:
             *) echo "environment must be develop or production" >&2; exit 1 ;;
           esac
           [[ "$FOLDER" =~ ^[a-z0-9-]+$ ]] || { echo "folder must be lowercase letters, digits and dashes" >&2; exit 1; }
+          # The version is written to a public latest.json that the site reads.
+          [[ "$VERSION" =~ ^[0-9A-Za-z._+-]{1,64}$ ]] || { echo "version must be 1 to 64 letters, digits and . _ + -" >&2; exit 1; }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ inputs.artifact }}
           path: files
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
-          client-id: ${{ vars[format('AZURE_CLIENT_ID_{0}', inputs.environment == 'production' && 'PRODUCTION' || 'DEVELOP')] }}
+          # The upload-only identity from bootstrap.sh when its variable exists, else the deploy identity (older setups).
+          client-id: ${{ vars[format('AZURE_PUBLISH_CLIENT_ID_{0}', inputs.environment == 'production' && 'PRODUCTION' || 'DEVELOP')] || vars[format('AZURE_CLIENT_ID_{0}', inputs.environment == 'production' && 'PRODUCTION' || 'DEVELOP')] }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Find the storage accounts
@@ -75,6 +78,17 @@ jobs:
           az storage blob upload-batch --account-name "$DOWNLOADS" --auth-mode login \
             --destination downloads --destination-path "${FOLDER}" \
             --source files --overwrite --only-show-errors
+          if [ "$ENVIRONMENT" = "develop" ]; then
+            az storage blob list --account-name "$DOWNLOADS" --auth-mode login \
+              --container-name downloads --prefix "${FOLDER}/" --query "[].name" -o tsv > existing.txt
+            while IFS= read -r name; do
+              rel="${name#"${FOLDER}/"}"
+              if [ ! -f "files/${rel}" ]; then
+                az storage blob delete --account-name "$DOWNLOADS" --auth-mode login \
+                  --container-name downloads --name "$name" --only-show-errors
+              fi
+            done < existing.txt
+          fi
       - name: Publish the version on the site
         run: |
           jq -n --arg version "$VERSION" '{version: $version}' > latest.json

@@ -40,7 +40,7 @@ resource "azurerm_email_communication_service_domain_sender_username" "noreply" 
 
 resource "azurerm_communication_service" "mail" {
   count               = local.mail ? 1 : 0
-  name                = "cs-${local.base}"
+  name                = local.names.communication
   resource_group_name = data.azurerm_resource_group.this.name
   data_location       = "Europe"
   tags                = var.tags
@@ -69,6 +69,29 @@ resource "cloudflare_dns_record" "mail" {
   ttl      = 1
   proxied  = false
   comment  = "Keeper Hub mail (${var.name}), made by Terraform"
+}
+
+# Tells receivers what to do with mail that claims to come from the sender domain but fails SPF or DKIM alignment.
+# Only when mail_dmarc_policy is set: a domain that already has a DMARC record must not get a second one.
+locals {
+  dmarc = local.mail && var.mail_dmarc_policy != ""
+  dmarc_value = join("; ", compact([
+    "v=DMARC1",
+    "p=${var.mail_dmarc_policy}",
+    "adkim=s",
+    "aspf=s",
+    var.mail_dmarc_report_address != "" ? "rua=mailto:${var.mail_dmarc_report_address}" : "",
+  ]))
+}
+
+resource "cloudflare_dns_record" "dmarc" {
+  count   = local.dmarc ? 1 : 0
+  zone_id = var.cloudflare_zone_id
+  name    = "_dmarc.${var.mail_domain}"
+  type    = "TXT"
+  content = local.dmarc_value
+  ttl     = 1
+  comment = "Keeper Hub mail DMARC (${var.name}), made by Terraform"
 }
 
 # A new record takes a moment to reach the resolvers Azure asks.
