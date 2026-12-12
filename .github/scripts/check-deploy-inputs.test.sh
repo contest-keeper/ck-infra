@@ -21,6 +21,8 @@ run ok   "production prerelease"      "${prod[@]}" IMAGE_TAG=1.0.0-rc.1
 run ok   "production prerelease dash" "${prod[@]}" IMAGE_TAG=1.0.0-rc-1
 run fail "production sha tag"         "${prod[@]}" IMAGE_TAG=sha-0123456789ab
 run fail "production develop tag"     "${prod[@]}" IMAGE_TAG=develop
+run ok   "develop destroy"            ENVIRONMENT=develop IMAGE_TAG=sha-0123456789ab DESTROY=true
+run fail "production destroy"         "${prod[@]}" IMAGE_TAG=0.2.0 DESTROY=true
 run fail "empty tag"                  ENVIRONMENT=develop IMAGE_TAG=
 # shellcheck disable=SC2016 # the hostile values are meant to stay literal
 run fail "command substitution"       ENVIRONMENT=develop 'IMAGE_TAG=$(id)'

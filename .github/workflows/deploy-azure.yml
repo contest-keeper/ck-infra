@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      destroy:
+        description: Develop only. Plan (or, with apply, run) the destruction of everything Terraform made there. Production fails at once.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
       image_tag: ${{ inputs.image_tag }}
       infra_ref: ${{ inputs.environment == 'production' && 'main' || 'develop' }}
       apply: ${{ inputs.apply }}
+      destroy: ${{ inputs.destroy }}
     secrets:
       registry_token: ${{ secrets.GHCR_PULL_TOKEN }}
       cloudflare_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}

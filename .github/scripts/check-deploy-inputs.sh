@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Guards of deploy.yml that need only environment variables. Fails closed before any Azure sign-in.
 # Inputs (all from `env:`, never expanded into the script): ENVIRONMENT, IMAGE_TAG, HAS_SIGNING_KEY,
-# TF_VAR_custom_domain, TF_VAR_mail_domain, TF_VAR_cloudflare_zone_id, TF_VAR_alert_email.
+# DESTROY, TF_VAR_custom_domain, TF_VAR_mail_domain, TF_VAR_cloudflare_zone_id, TF_VAR_alert_email.
 set -euo pipefail
 
 # The tag goes into the image name and into the job summary: only characters a tag can have.
 if ! [[ "${IMAGE_TAG:-}" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
   echo "image_tag must be 1 to 128 letters, digits, dots, dashes or underscores" >&2; exit 1
+fi
+
+# Destroying is for develop only. This stops production before any Azure sign-in, even if a caller passes it.
+if [ "${DESTROY:-false}" = true ] && [ "${ENVIRONMENT:-}" != develop ]; then
+  echo "destroy is only allowed for develop" >&2; exit 1
 fi
 
 if [ "${ENVIRONMENT:-}" = production ]; then

@@ -39,6 +39,11 @@ on:
         required: false
         default: true
         type: boolean
+      destroy:
+        description: Develop only. Plan (and with apply, run) the destruction of everything Terraform made in the environment.
+        required: false
+        default: false
+        type: boolean
     secrets:
       registry_token:
         description: GitHub token with read:packages, to pull a private Hub image
@@ -66,6 +71,7 @@ jobs:
       ENVIRONMENT: ${{ inputs.environment }}
       # Reaches the shell only through the environment, never expanded into a script.
       IMAGE_TAG: ${{ inputs.image_tag }}
+      DESTROY: ${{ inputs.destroy }}
       INFRA_REF: ${{ inputs.infra_ref }}
       ARM_USE_OIDC: "true"
       ARM_USE_AZUREAD: "true"
@@ -116,6 +122,11 @@ jobs:
       - name: Check the image tag and the production inputs
         run: bash .github/scripts/check-deploy-inputs.sh
         working-directory: .
+      # The resources guard themselves with prevent_destroy. Only a develop destroy lifts it, in this runner's copy of
+      # the files (the branch is untouched), so a normal plan can never delete a vault, a database or a storage account.
+      - name: Allow the destruction
+        if: inputs.destroy
+        run: sed -i 's/prevent_destroy = true/prevent_destroy = false/' *.tf
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: 1.17.2
@@ -148,7 +159,9 @@ jobs:
             -backend-config="use_oidc=true"
       - name: Plan
         run: |
-          terraform plan -input=false -lock-timeout=10m -var-file="environments/${ENVIRONMENT}.tfvars" -out=tfplan
+          args=()
+          if [ "$DESTROY" = true ]; then args+=(-destroy); fi
+          terraform plan -input=false -lock-timeout=10m "${args[@]}" -var-file="environments/${ENVIRONMENT}.tfvars" -out=tfplan
           # Only the resource addresses and actions, never values, so no secret can reach the summary.
           {
             echo "### Terraform plan (${ENVIRONMENT}, ck-infra ${INFRA_REF})"
@@ -161,7 +174,7 @@ jobs:
         if: inputs.apply
         run: terraform apply -input=false -lock-timeout=10m tfplan
       - name: Show the address
-        if: inputs.apply
+        if: inputs.apply && !inputs.destroy
         run: |
           terraform output -json > "$RUNNER_TEMP/tf-outputs.json"
           {
@@ -175,7 +188,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       # The develop copy sleeps when idle, so give it time to wake up.
       - name: Check the Hub answers and can sign
-        if: inputs.apply
+        if: inputs.apply && !inputs.destroy
         run: |
           url="$(jq -r '.hub_url.value' "$RUNNER_TEMP/tf-outputs.json")"
           for attempt in $(seq 1 12); do
