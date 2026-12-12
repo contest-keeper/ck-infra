@@ -53,3 +53,33 @@ variable "cloudflare_account_id" {
     error_message = "A Cloudflare account id is 32 lowercase hex characters."
   }
 }
+
+variable "legacy_names" {
+  description = "Keep the storage name made before Microsoft's naming convention (it ends in a random suffix). A different name deletes the site's storage and makes a new one."
+  type        = bool
+  default     = false
+}
+
+variable "environment" {
+  description = "The environment in resource names: dev, test or prod (Microsoft's abbreviations). Not used while legacy_names is on."
+  type        = string
+  default     = "dev"
+
+  # Microsoft's environment abbreviations only, so every name reads the same way.
+  validation {
+    condition     = contains(["dev", "test", "prod"], var.environment)
+    error_message = "Use dev, test or prod."
+  }
+}
+
+variable "region_code" {
+  description = "Short region code in resource names, for example plc for Poland Central. Empty: no region part."
+  type        = string
+  default     = ""
+
+  # Storage names allow only lowercase letters and digits, and at most 24 characters in total.
+  validation {
+    condition     = can(regex("^[a-z]{0,4}$", var.region_code))
+    error_message = "Use up to 4 lowercase letters."
+  }
+}

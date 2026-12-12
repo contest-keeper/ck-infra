@@ -12,7 +12,8 @@ data "azurerm_resource_group" "this" {
 }
 
 resource "azurerm_storage_account" "site" {
-  name                            = "${var.name}${random_string.suffix.result}"
+  # Microsoft's naming convention (st<workload><env><region><instance>); legacy_names keeps the older suffixed name.
+  name                            = var.legacy_names ? "${var.name}${random_string.suffix.result}" : "st${var.name}${var.environment}${var.region_code}001"
   resource_group_name             = data.azurerm_resource_group.this.name
   location                        = data.azurerm_resource_group.this.location
   account_tier                    = "Standard"
@@ -29,6 +30,14 @@ resource "azurerm_storage_account" "site" {
   # Sonar S6378: a managed identity of its own. It is free and nothing uses it yet.
   identity {
     type = "SystemAssigned"
+  }
+
+  lifecycle {
+    # Azure refuses storage names over 24 characters; fail at plan time instead of mid-apply.
+    precondition {
+      condition     = length(var.legacy_names ? "${var.name}xxxxx" : "st${var.name}${var.environment}${var.region_code}001") <= 24
+      error_message = "The storage name would be longer than 24 characters: shorten name or region_code."
+    }
   }
 }
 
