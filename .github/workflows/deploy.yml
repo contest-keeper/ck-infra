@@ -173,6 +173,28 @@ jobs:
             proxy="$(jq -r '.ingress_url.value // empty' "$RUNNER_TEMP/tf-outputs.json")"
             if [[ "$proxy" == https://* ]]; then echo "Status page: ${proxy}/status"; fi
           } >> "$GITHUB_STEP_SUMMARY"
+      # Terraform ignores the Hub's cpu, memory and min replicas (the contest-mode job owns them), so with contest
+      # mode off this step is what applies the tfvars size, and only when the live app differs (a size change
+      # restarts the Hub). With contest mode on, the job's down size is the same tfvars values. It runs here, in the
+      # pipeline, so nothing outside the pipeline changes the Hub. The output is absent on a ref that predates it.
+      - name: Set the Hub's normal size when contest mode is off
+        if: inputs.apply
+        run: |
+          size="$(jq -c '.hub_size.value // empty' "$RUNNER_TEMP/tf-outputs.json")"
+          if [ -z "$size" ] || [ "$(jq -r '.contest_mode' <<< "$size")" != false ]; then
+            echo "contest mode owns the size, or this ref has no hub_size output: nothing to do"; exit 0
+          fi
+          group="$(jq -r '.resource_group' <<< "$size")"
+          app="$(jq -r '.container_app.value' "$RUNNER_TEMP/tf-outputs.json")"
+          want="$(jq -r '"\(.cpu) \(.memory) \(.min_replicas)"' <<< "$size")"
+          az extension add --name containerapp --only-show-errors
+          have="$(az containerapp show --resource-group "$group" --name "$app" --output tsv \
+            --query "join(' ', [to_string(properties.template.containers[0].resources.cpu), properties.template.containers[0].resources.memory, to_string(properties.template.scale.minReplicas || \`0\`)])")"
+          same="$(echo "$have $want" | awk '{ gsub(/Gi/, ""); print ($1+0==$4+0 && $2+0==$5+0 && $3+0==$6+0) ? "yes" : "no" }')"
+          if [ "$same" = yes ]; then echo "size is already $have"; exit 0; fi
+          echo "size $have -> $want"
+          read -r cpu memory min_replicas <<< "$want"
+          az containerapp update --resource-group "$group" --name "$app" --cpu "$cpu" --memory "$memory" --min-replicas "$min_replicas" --output none
       # The develop copy sleeps when idle, so give it time to wake up.
       - name: Check the Hub answers and can sign
         if: inputs.apply

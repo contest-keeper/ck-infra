@@ -36,3 +36,14 @@ output "image_publisher_client_id" {
   description = "Client id of the image publisher identity: the ck-os variable CK_IMAGE_PUBLISH_CLIENT_ID. Empty when image_publisher_subject is not set."
   value       = one(azurerm_user_assigned_identity.image_publisher[*].client_id)
 }
+
+output "hub_size" {
+  description = "The Hub's normal size and whether contest mode owns its size. The deploy sets the size when contest mode is off, because Terraform ignores it on the app."
+  value = {
+    resource_group = data.azurerm_resource_group.this.name
+    contest_mode   = local.contest_mode
+    cpu            = var.hub_cpu
+    memory         = var.hub_memory
+    min_replicas   = var.min_replicas
+  }
+}

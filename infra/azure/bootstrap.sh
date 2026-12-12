@@ -108,7 +108,8 @@ assignable_ids=""
 for role in "Key Vault Secrets Officer" "Key Vault Secrets User" "Key Vault Crypto Officer" "Key Vault Crypto User" \
   "Storage Blob Delegator" \
   "Storage Blob Data Reader" "Storage Blob Data Contributor" \
-  "Azure Service Bus Data Sender" "Azure Service Bus Data Receiver"; do
+  "Azure Service Bus Data Sender" "Azure Service Bus Data Receiver" \
+  "Container Apps Contributor" "Managed Identity Operator"; do
   id=$(az role definition list --name "$role" --query "[0].name" -o tsv)
   [[ -n "$id" ]] || { echo "Role not found: $role" >&2; exit 1; }
   assignable_ids="${assignable_ids:+$assignable_ids, }$id"

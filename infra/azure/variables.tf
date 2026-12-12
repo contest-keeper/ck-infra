@@ -343,3 +343,65 @@ variable "cosmos_autoscale_max_throughput" {
     error_message = "Use null for a manual 1000 RU/s, or a whole number of thousands from 1000 to 1000000."
   }
 }
+
+variable "contest_mode_enabled" {
+  description = "Run a job that makes the Hub bigger around contests and normal size otherwise (contest_mode.tf). Develop only for now."
+  type        = bool
+  default     = false
+}
+
+variable "contest_hub_cpu" {
+  description = "CPU of the Hub while a contest is near or running."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = contains([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], var.contest_hub_cpu)
+    error_message = "Container Apps takes 0.25 to 2 vCPU in steps of 0.25."
+  }
+}
+
+variable "contest_hub_memory" {
+  description = "Memory of the Hub while a contest is near or running. Twice the vCPU."
+  type        = string
+  default     = "2Gi"
+
+  validation {
+    condition     = var.contest_hub_memory == "${var.contest_hub_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 1 vCPU with 2Gi, 2 with 4Gi."
+  }
+}
+
+variable "contest_lead_minutes" {
+  description = "How long before a contest starts the Hub gets its bigger size."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.contest_lead_minutes >= 0 && var.contest_lead_minutes <= 1440 && floor(var.contest_lead_minutes) == var.contest_lead_minutes
+    error_message = "Whole minutes, 0 to 1440."
+  }
+}
+
+variable "contest_grace_minutes" {
+  description = "How long after a contest ends the Hub keeps its bigger size."
+  type        = number
+  default     = 15
+
+  validation {
+    condition     = var.contest_grace_minutes >= 0 && var.contest_grace_minutes <= 1440 && floor(var.contest_grace_minutes) == var.contest_grace_minutes
+    error_message = "Whole minutes, 0 to 1440."
+  }
+}
+
+variable "contest_poll_cron" {
+  description = "How often the contest-mode job asks the Hub. Every request wakes a Hub that sleeps (min_replicas 0), so a short interval keeps it awake and costs money."
+  type        = string
+  default     = "*/5 * * * *"
+}
+
+variable "contest_scaler_image" {
+  description = "The image of the contest-mode job: any image with bash, curl and the Azure CLI."
+  type        = string
+  default     = "mcr.microsoft.com/azure-cli:2.67.0"
+}
