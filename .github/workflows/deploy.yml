@@ -87,6 +87,7 @@ jobs:
       TF_IN_AUTOMATION: "true"
       # Only whether it is set, never its value.
       HAS_SIGNING_KEY: ${{ secrets.config_signing_key != '' }}
+      HAS_REGISTRY_TOKEN: ${{ secrets.registry_token != '' }}
     defaults:
       run:
         working-directory: infra/azure
