@@ -106,3 +106,18 @@ run "a_storage_name_over_24_characters_is_refused" {
 
   expect_failures = [azurerm_storage_account.site]
 }
+
+run "production_names_carry_prod_once" {
+  command = plan
+
+  variables {
+    name        = "ckwebprod"
+    environment = "prod"
+    region_code = "plc"
+  }
+
+  assert {
+    condition     = azurerm_storage_account.site.name == "stckwebprodplc001"
+    error_message = "The production storage must be named stckwebprodplc001."
+  }
+}

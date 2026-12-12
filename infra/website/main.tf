@@ -12,8 +12,9 @@ data "azurerm_resource_group" "this" {
 }
 
 resource "azurerm_storage_account" "site" {
+  # Production's name already ends in "prod" (it keeps its Worker apart), so the environment is not repeated.
   # Microsoft's naming convention (st<workload><env><region><instance>); legacy_names keeps the older suffixed name.
-  name                            = var.legacy_names ? "${var.name}${random_string.suffix.result}" : "st${var.name}${var.environment}${var.region_code}001"
+  name                            = var.legacy_names ? "${var.name}${random_string.suffix.result}" : "st${trimsuffix(var.name, var.environment)}${var.environment}${var.region_code}001"
   resource_group_name             = data.azurerm_resource_group.this.name
   location                        = data.azurerm_resource_group.this.location
   account_tier                    = "Standard"
@@ -35,7 +36,7 @@ resource "azurerm_storage_account" "site" {
   lifecycle {
     # Azure refuses storage names over 24 characters; fail at plan time instead of mid-apply.
     precondition {
-      condition     = length(var.legacy_names ? "${var.name}xxxxx" : "st${var.name}${var.environment}${var.region_code}001") <= 24
+      condition     = length(var.legacy_names ? "${var.name}xxxxx" : "st${trimsuffix(var.name, var.environment)}${var.environment}${var.region_code}001") <= 24
       error_message = "The storage name would be longer than 24 characters: shorten name or region_code."
     }
   }
