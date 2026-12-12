@@ -8,7 +8,25 @@ resource "random_string" "suffix" {
 
 locals {
   suffix = random_string.suffix.result
-  base   = "${var.name}-${local.suffix}"
+  # <environment>-<region>, or just <environment> when no region code is set (Microsoft's <type>-<workload>-<env>-<region>-<instance>).
+  env_region = var.region_code == "" ? var.environment : "${var.environment}-${var.region_code}"
+  # Microsoft's naming convention (Cloud Adoption Framework): <type>-<workload>-<environment>-<instance>, with the
+  # type abbreviations of its resource-abbreviations table. legacy_names keeps the names made before it, which end in
+  # a random suffix: a rename means deleting the resource, so an existing environment keeps them until it is moved.
+  base = var.legacy_names ? "${var.name}-${local.suffix}" : "${var.name}-${local.env_region}-001"
+  names = {
+    key_vault        = var.legacy_names ? "kv-${var.name}-${local.suffix}" : "kv-${local.base}"
+    downloads        = var.legacy_names ? "${var.name}dl${local.suffix}" : "st${var.name}${replace(local.env_region, "-", "")}001"
+    hub_identity     = var.legacy_names ? "id-${local.base}" : "id-${var.name}-hub-${local.env_region}-001"
+    publish_identity = var.legacy_names ? "id-${local.base}-image-publish" : "id-${var.name}-publish-${local.env_region}-001"
+    ingress_identity = var.legacy_names ? "id-${local.base}-ingress" : "id-${var.name}-ingress-${local.env_region}-001"
+    hub_app          = var.legacy_names ? "ca-${local.base}" : "ca-${var.name}-hub-${local.env_region}-001"
+    ingress_app      = var.legacy_names ? "ca-${local.base}-in" : "ca-${var.name}-ingress-${local.env_region}-001"
+    scaler_identity  = var.legacy_names ? "id-${local.base}-scaler" : "id-${var.name}-scaler-${local.env_region}-001"
+    scaler_job       = var.legacy_names ? "caj-${local.base}-scaler" : "caj-${var.name}-scaler-${local.env_region}-001"
+    service_bus      = var.legacy_names ? "sb-${local.base}" : "sbns-${local.base}"
+    communication    = var.legacy_names ? "cs-${local.base}" : "acs-${local.base}"
+  }
 }
 
 # Made by bootstrap.sh, so the identity that deploys needs rights on this one group only.
@@ -23,7 +41,7 @@ data "azurerm_resource_group" "this" {
 # ---------------------------------------------------------------- secrets
 
 resource "azurerm_key_vault" "this" {
-  name                       = "kv-${var.name}-${local.suffix}"
+  name                       = local.names.key_vault
   resource_group_name        = data.azurerm_resource_group.this.name
   location                   = data.azurerm_resource_group.this.location
   tenant_id                  = data.azurerm_client_config.current.tenant_id
@@ -45,10 +63,11 @@ resource "azurerm_role_assignment" "deployer_secrets" {
   principal_id         = data.azurerm_client_config.current.object_id
 }
 
-# New role assignments take a moment to apply.
-resource "time_sleep" "rbac" {
-  create_duration = "60s"
-  depends_on      = [azurerm_role_assignment.deployer_secrets]
+# Making the org-data-kek key (secrets.tf) needs a key role as well: Secrets Officer covers secrets only.
+resource "azurerm_role_assignment" "deployer_keys" {
+  scope                = azurerm_key_vault.this.id
+  role_definition_name = "Key Vault Crypto Officer"
+  principal_id         = data.azurerm_client_config.current.object_id
 }
 
 # ---------------------------------------------------------------- downloads
@@ -56,7 +75,7 @@ resource "time_sleep" "rbac" {
 # Installers live in a private container. The Hub sends visitors to a link that works for a few
 # minutes, signed with this account's key, so the storage address is never public.
 resource "azurerm_storage_account" "downloads" {
-  name                            = "${var.name}dl${local.suffix}"
+  name                            = local.names.downloads
   resource_group_name             = data.azurerm_resource_group.this.name
   location                        = data.azurerm_resource_group.this.location
   account_tier                    = "Standard"
@@ -70,6 +89,17 @@ resource "azurerm_storage_account" "downloads" {
   # after publish-download.yml uses `--auth-mode login`, or the publish step fails.
   shared_access_key_enabled = false
   tags                      = merge(var.tags, { component = "downloads" })
+
+  # A deleted or overwritten recording or installer can be brought back for soft_delete_days (two weeks by default;
+  # develop sets 1). Soft delete is free apart from the space the old copies use.
+  blob_properties {
+    delete_retention_policy {
+      days = var.soft_delete_days
+    }
+    container_delete_retention_policy {
+      days = var.soft_delete_days
+    }
+  }
 
   # Sonar S6378: a managed identity of its own. It is free and nothing uses it yet.
   identity {
@@ -97,22 +127,65 @@ resource "azurerm_storage_container" "recordings" {
   container_access_type = "private"
 }
 
+# If the Hub cannot delete a recording (a bug, an outage past its retention), storage still does. Contestants'
+# screen recordings must not outlive the longest retention. Only when recordings_max_age_days or
+# downloads_max_age_days is set (Azure allows one management policy per storage account).
+resource "azurerm_storage_management_policy" "recordings" {
+  count              = (var.recordings_max_age_days > 0 || var.downloads_max_age_days > 0) ? 1 : 0
+  storage_account_id = azurerm_storage_account.downloads.id
+
+  dynamic "rule" {
+    for_each = var.recordings_max_age_days > 0 ? [1] : []
+
+    content {
+      name    = "recordings-max-age"
+      enabled = true
+
+      filters {
+        prefix_match = ["${azurerm_storage_container.recordings.name}/"]
+        blob_types   = ["blockBlob"]
+      }
+
+      actions {
+        base_blob {
+          delete_after_days_since_modification_greater_than = var.recordings_max_age_days
+        }
+      }
+    }
+  }
+
+  dynamic "rule" {
+    for_each = var.downloads_max_age_days > 0 ? [1] : []
+
+    content {
+      name    = "downloads-max-age"
+      enabled = true
+
+      filters {
+        prefix_match = ["${azurerm_storage_container.downloads.name}/"]
+        blob_types   = ["blockBlob"]
+      }
+
+      actions {
+        base_blob {
+          delete_after_days_since_modification_greater_than = var.downloads_max_age_days
+        }
+      }
+    }
+  }
+}
+
 # ---------------------------------------------------------------- the Hub's identity
 
 # The Hub signs in to Azure as this identity: no key or password in the app. It is made before the app
-# because the app's secret refers to it. The roles are the least it needs.
+# because the app's secret refers to it. The roles are the least it needs. It has no role on the Key Vault
+# itself (the vault also holds the Forge update signing key, which nothing the Hub does reads); instead, it
+# may read only its own secrets (secrets.tf), one role per secret.
 resource "azurerm_user_assigned_identity" "hub" {
-  name                = "id-${local.base}"
+  name                = local.names.hub_identity
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   tags                = var.tags
-}
-
-# Reads the database address from the Key Vault (secrets only, no keys or certificates).
-resource "azurerm_role_assignment" "hub_secrets" {
-  scope                = azurerm_key_vault.this.id
-  role_definition_name = "Key Vault Secrets User"
-  principal_id         = azurerm_user_assigned_identity.hub.principal_id
 }
 
 # Asks storage for a user delegation key, which signs the short-lived download and upload links
@@ -139,8 +212,17 @@ resource "azurerm_role_assignment" "hub_recordings" {
 # New role assignments take a moment to apply, and the app reads the secret as it starts.
 resource "time_sleep" "hub_roles" {
   create_duration = "60s"
+  # Waits again when a secret role is made anew, so the Hub never starts before it may read its secrets.
+  triggers = {
+    secret_roles = join(",", concat(
+      azurerm_role_assignment.hub_config_signing_key[*].id,
+      azurerm_role_assignment.hub_ingress_secret[*].id,
+      azurerm_role_assignment.hub_contest_mode_token[*].id,
+      azurerm_role_assignment.hub_mail_key[*].id,
+      [azurerm_role_assignment.hub_secret_key.id],
+    ))
+  }
   depends_on = [
-    azurerm_role_assignment.hub_secrets,
     azurerm_role_assignment.hub_delegator,
     azurerm_role_assignment.hub_downloads,
     azurerm_role_assignment.hub_recordings,
@@ -214,7 +296,7 @@ resource "azurerm_container_app_environment" "this" {
 }
 
 resource "azurerm_container_app" "hub" {
-  name                         = "ca-${local.base}"
+  name                         = local.names.hub_app
   resource_group_name          = data.azurerm_resource_group.this.name
   container_app_environment_id = local.own_environment ? azurerm_container_app_environment.this[0].id : data.azurerm_container_app_environment.shared[0].id
   revision_mode                = "Single"
@@ -230,8 +312,9 @@ resource "azurerm_container_app" "hub" {
     for_each = var.config_signing_key != "" ? [1] : []
 
     content {
-      name  = "config-signing-key"
-      value = var.config_signing_key
+      name                = "config-signing-key"
+      key_vault_secret_id = azurerm_key_vault_secret.config_signing_key[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
     }
   }
 
@@ -240,21 +323,43 @@ resource "azurerm_container_app" "hub" {
     for_each = var.outage_queue ? [1] : []
 
     content {
-      name  = "ingress-secret"
-      value = random_password.ingress[0].result
+      name                = "ingress-secret"
+      key_vault_secret_id = azurerm_key_vault_secret.ingress[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
     }
+  }
+
+  # Seals the two-factor secrets and Wi-Fi passwords. Never rotate it (see secrets.tf).
+  secret {
+    name                = "secret-key"
+    key_vault_secret_id = azurerm_key_vault_secret.secret_key.versionless_id
+    identity            = azurerm_user_assigned_identity.hub.id
   }
 
   dynamic "secret" {
     for_each = local.mail ? [1] : []
 
     content {
-      name  = "mail-key"
-      value = azurerm_communication_service.mail[0].primary_key
+      name                = "mail-key"
+      key_vault_secret_id = azurerm_key_vault_secret.mail_key[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
     }
   }
 
-  # The image is private, so Azure signs in to ghcr.io with a token that can only read packages.
+  # What the contest-mode job reads /api/v1/contest-mode with (contest_mode.tf).
+  dynamic "secret" {
+    for_each = local.contest_mode ? [1] : []
+
+    content {
+      name                = "contest-mode-token"
+      key_vault_secret_id = azurerm_key_vault_secret.contest_mode_token[0].versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
+    }
+  }
+
+  # The image is private, so Azure signs in to ghcr.io with a token that can only read packages. It is still a
+  # plain Container App secret (and so in the state): moving it to the Key Vault waits until a develop deploy
+  # shows that Container Apps pulls with a Key Vault reference.
   dynamic "secret" {
     for_each = var.registry_password != "" ? [1] : []
 
@@ -275,7 +380,8 @@ resource "azurerm_container_app" "hub" {
   }
 
   ingress {
-    external_enabled           = true
+    # Once the proxy serves the custom domain, keep the Hub reachable only inside the Container Apps environment.
+    external_enabled           = !var.ingress_serves_domain
     target_port                = 8088
     transport                  = "auto"
     allow_insecure_connections = false
@@ -286,11 +392,25 @@ resource "azurerm_container_app" "hub" {
     }
   }
 
-  # The sender must be verified and linked before the Hub starts sending from it.
+  # Waits for the roles only. Mail is not in this list on purpose: a mail domain that fails its verification
+  # (DNS lag, an Azure error) would otherwise stop every deploy of the Hub, a rollback included. The Hub logs and
+  # drops a mail it cannot send until the sender is linked; the run still fails at the mail step.
   depends_on = [
-    azurerm_communication_service_email_domain_association.mail,
     time_sleep.hub_roles,
   ]
+
+  # The contest-mode job sets the Hub's cpu, memory and min replicas (contest_mode.tf), so Terraform must not set
+  # them back on the next deploy. Always ignored, because ignore_changes cannot depend on a variable. They are
+  # still used when the app is first made. To change the normal size afterwards, change hub_cpu, hub_memory and
+  # min_replicas (the contest-mode job applies them when no contest is near), or run `az containerapp update`
+  # by hand where contest mode is off.
+  lifecycle {
+    ignore_changes = [
+      template[0].min_replicas,
+      template[0].container[0].cpu,
+      template[0].container[0].memory,
+    ]
+  }
 
   # One copy only: login lockouts are counted in the Hub's memory.
   template {
@@ -335,6 +455,11 @@ resource "azurerm_container_app" "hub" {
         value = azurerm_storage_container.recordings.name
       }
 
+      env {
+        name  = "CK_ORG_DATA_KEK_URL"
+        value = azurerm_key_vault_key.org_data_kek.versionless_id
+      }
+
       # The privacy notice and the terms the page and the mail link to.
       dynamic "env" {
         for_each = var.legal_url != "" ? [1] : []
@@ -347,11 +472,14 @@ resource "azurerm_container_app" "hub" {
 
       # What waited while the Hub could not be reached.
       dynamic "env" {
-        for_each = var.outage_queue ? [1] : []
+        for_each = var.outage_queue ? {
+          CK_QUEUE_URL         = local.queue_url
+          CK_QUEUE_RESOURCE_ID = azurerm_servicebus_queue.reports[0].id
+        } : {}
 
         content {
-          name  = "CK_QUEUE_URL"
-          value = local.queue_url
+          name  = env.key
+          value = env.value
         }
       }
 
@@ -365,12 +493,26 @@ resource "azurerm_container_app" "hub" {
       }
 
       dynamic "env" {
+        for_each = local.contest_mode ? [1] : []
+
+        content {
+          name        = "CK_CONTEST_MODE_TOKEN"
+          secret_name = "contest-mode-token"
+        }
+      }
+
+      dynamic "env" {
         for_each = var.config_signing_key != "" ? [1] : []
 
         content {
           name        = "CK_CONFIG_SIGNING_KEY"
           secret_name = "config-signing-key"
         }
+      }
+
+      env {
+        name        = "CK_SECRET_KEY"
+        secret_name = "secret-key"
       }
 
       dynamic "env" {
@@ -389,9 +531,10 @@ resource "azurerm_container_app" "hub" {
         port      = 8088
       }
 
+      # Readiness checks Cosmos; liveness stays on "/" so a database outage cannot restart-loop the Hub.
       readiness_probe {
         transport = "HTTP"
-        path      = "/"
+        path      = "/healthz"
         port      = 8088
       }
     }
@@ -483,7 +626,7 @@ resource "terraform_data" "hub_certificate" {
 # its production environment for releases, so each environment names its own subject.
 resource "azurerm_user_assigned_identity" "image_publisher" {
   count               = var.image_publisher_subject != "" ? 1 : 0
-  name                = "id-${local.base}-image-publish"
+  name                = local.names.publish_identity
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   tags                = var.tags

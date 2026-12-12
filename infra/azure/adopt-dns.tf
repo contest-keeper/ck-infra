@@ -13,6 +13,7 @@ locals {
       "selector1-azurecomm-prod-net._domainkey.${var.mail_domain}",
       "selector2-azurecomm-prod-net._domainkey.${var.mail_domain}",
     ] : [],
+    local.dmarc ? ["_dmarc.${var.mail_domain}"] : [],
   ))
 }
 
@@ -35,7 +36,8 @@ locals {
     "dkim"       = [for r in local.existing : r.id if r.type == "CNAME" && r.name == "selector1-azurecomm-prod-net._domainkey.${var.mail_domain}"]
     "dkim2"      = [for r in local.existing : r.id if r.type == "CNAME" && r.name == "selector2-azurecomm-prod-net._domainkey.${var.mail_domain}"]
   }
-  adopt_mail = { for key, ids in local.adopt_mail_groups : key => ids[0] if length(ids) > 0 }
+  adopt_dmarc = [for r in local.existing : r.id if r.type == "TXT" && r.name == "_dmarc.${var.mail_domain}" && can(regex("^\"?v=DMARC1", r.content))]
+  adopt_mail  = { for key, ids in local.adopt_mail_groups : key => ids[0] if length(ids) > 0 }
 }
 
 import {
@@ -53,5 +55,11 @@ import {
 import {
   for_each = local.adopt_mail
   to       = cloudflare_dns_record.mail[each.key]
+  id       = "${var.cloudflare_zone_id}/${each.value}"
+}
+
+import {
+  for_each = toset(slice(local.adopt_dmarc, 0, min(1, length(local.adopt_dmarc))))
+  to       = cloudflare_dns_record.dmarc[0]
   id       = "${var.cloudflare_zone_id}/${each.value}"
 }

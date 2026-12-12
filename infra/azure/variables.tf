@@ -9,6 +9,34 @@ variable "name" {
   }
 }
 
+variable "environment" {
+  description = "The environment in resource names: dev, test or prod (Microsoft's abbreviations). Not used while legacy_names is on."
+  type        = string
+  default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "test", "prod"], var.environment)
+    error_message = "Use dev, test or prod."
+  }
+}
+
+variable "region_code" {
+  description = "Short region code in resource names, for example plc for Poland Central. Empty: no region part. Changing it renames, so deletes and remakes, every resource."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[a-z]{0,4}$", var.region_code))
+    error_message = "Use up to 4 lowercase letters."
+  }
+}
+
+variable "legacy_names" {
+  description = "Keep the resource names made before the Microsoft naming convention (they end in a random suffix). Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus namespace or Container App: a different name deletes the resource and makes a new one, with its data lost. An environment that already exists keeps this on until it is moved on purpose."
+  type        = bool
+  default     = false
+}
+
 variable "resource_group_name" {
   description = "The resource group bootstrap.sh made for the Hub (it makes rg-ckhub in each subscription). Everything is created inside it, in its region."
   type        = string
@@ -40,6 +68,11 @@ variable "hub_memory" {
   description = "Memory of the Hub container. Container Apps wants twice the vCPU, for example 0.5 vCPU with 1Gi."
   type        = string
   default     = "1Gi"
+
+  validation {
+    condition     = var.hub_memory == "${var.hub_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 0.25 vCPU with 0.5Gi, 0.5 with 1Gi, 1 with 2Gi."
+  }
 }
 
 variable "min_replicas" {
@@ -74,12 +107,22 @@ variable "ingress_cpu" {
   description = "CPU of the proxy. Not yet load tested."
   type        = number
   default     = 0.25
+
+  validation {
+    condition     = contains([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], var.ingress_cpu)
+    error_message = "Container Apps takes 0.25 to 2 vCPU in steps of 0.25."
+  }
 }
 
 variable "ingress_memory" {
   description = "Memory of the proxy. Container Apps wants twice the vCPU."
   type        = string
   default     = "0.5Gi"
+
+  validation {
+    condition     = var.ingress_memory == "${var.ingress_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 0.25 vCPU with 0.5Gi, 0.5 with 1Gi, 1 with 2Gi."
+  }
 }
 
 variable "ingress_serves_domain" {
@@ -107,7 +150,7 @@ variable "registry_password" {
 }
 
 variable "config_signing_key" {
-  description = "The secret key the Hub signs stick settings with (the Hub's CK_CONFIG_SIGNING_KEY): the base64 seed that `cargo run -p ck-crypto --example config_key` in ck-protocol prints. Keep it in the GitHub secret CK_CONFIG_SIGNING_KEY and never in git. Leave empty and the Hub cannot sign, so Forge can only make sticks for images that accept unsigned settings. Like the database password it is kept in the Terraform state (private, Azure AD only)."
+  description = "The secret key the Hub signs stick settings with (the Hub's CK_CONFIG_SIGNING_KEY): the base64 seed that `cargo run -p ck-crypto --example config_key` in ck-protocol prints. Keep it in the GitHub secret CK_CONFIG_SIGNING_KEY and never in git. Leave empty and the Hub cannot sign, so Forge can only make sticks for images that accept unsigned settings. It is written to the Key Vault with a write-only value, so the Terraform state never holds it (secrets.tf)."
   type        = string
   default     = ""
   sensitive   = true
@@ -119,8 +162,8 @@ variable "custom_domain" {
   default     = ""
 
   validation {
-    condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.custom_domain))
-    error_message = "Use a lowercase hostname such as hub.dev.contestkeeper.com."
+    condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_domain))
+    error_message = "Use a lowercase hostname with at least three labels, such as hub.dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: adopt-dns.tf would take over its records."
   }
 }
 
@@ -158,8 +201,35 @@ variable "mail_domain" {
   default     = ""
 
   validation {
-    condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.mail_domain))
-    error_message = "Use a lowercase domain such as mail.dev.contestkeeper.com."
+    condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.mail_domain))
+    error_message = "Use a lowercase subdomain with at least three labels, such as mail.dev.contestkeeper.com. The root domain keeps the SPF record of the mail forwarding, and adopt-dns.tf would take it over."
+  }
+
+  validation {
+    condition     = var.mail_domain == "" || var.mail_domain != var.custom_domain
+    error_message = "mail_domain and custom_domain must differ: they own different DNS records."
+  }
+}
+
+variable "mail_dmarc_policy" {
+  description = "Publishes a DMARC record for mail_domain with this policy: none, quarantine or reject (strict alignment, so only mail the Hub signs for the domain passes). Receivers then act on mail forged from noreply@mail_domain. Start with quarantine. Empty makes no record (the default), for a domain that already has one."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "none", "quarantine", "reject"], var.mail_dmarc_policy)
+    error_message = "Use none, quarantine or reject, or leave empty for no DMARC record."
+  }
+}
+
+variable "mail_dmarc_report_address" {
+  description = "A mailbox that receives the aggregate DMARC reports (rua). Empty asks for none. Used only with mail_dmarc_policy."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mail_dmarc_report_address == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.mail_dmarc_report_address))
+    error_message = "Use one mailbox address, such as dmarc@contestkeeper.com."
   }
 }
 
@@ -167,6 +237,66 @@ variable "image_publisher_subject" {
   description = "The GitHub OIDC subject allowed to upload images to the downloads container, for example repo:contest-keeper/ck-os:environment:develop or :environment:production (use the form GitHub shows in the token when the organisation uses repository ids). Leave empty to make no publisher identity."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.image_publisher_subject == "" || can(regex("^repo:contest-keeper(@[0-9]+)?/ck-os(@[0-9]+)?:environment:(develop|production)$", var.image_publisher_subject))
+    error_message = "Use the subject of an environment of contest-keeper/ck-os: repo:contest-keeper/ck-os:environment:develop or :production, or the form with owner and repository ids."
+  }
+}
+
+variable "recordings_max_age_days" {
+  description = "A backstop for the Hub's own clean-up: blobs in the recordings container older than this many days (since last change) are deleted by storage itself. Set it above the longest retention an organizer can choose, or recordings the Hub still keeps are lost. 0 (the default) makes no rule."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.recordings_max_age_days >= 0 && var.recordings_max_age_days == floor(var.recordings_max_age_days)
+    error_message = "Use a whole number of days, or 0 for no rule."
+  }
+}
+
+variable "downloads_max_age_days" {
+  description = "Delete blobs in the downloads container older than this many days (since last change). Intended for develop so old installers and images do not accumulate. 0 (the default) makes no rule."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.downloads_max_age_days >= 0 && var.downloads_max_age_days == floor(var.downloads_max_age_days)
+    error_message = "Use a whole number of days, or 0 for no rule."
+  }
+}
+
+variable "soft_delete_days" {
+  description = "How many days a deleted or overwritten blob, and a deleted container, in the downloads storage account can still be restored. Production keeps the default of 14: recordings are evidence. Develop sets 1, because every replaced image and installer there is paid for until the soft delete ends."
+  type        = number
+  default     = 14
+
+  validation {
+    condition     = var.soft_delete_days >= 1 && var.soft_delete_days <= 365 && var.soft_delete_days == floor(var.soft_delete_days)
+    error_message = "Use a whole number of days from 1 to 365: Azure keeps at least one day of soft delete here."
+  }
+}
+
+variable "alert_email" {
+  description = "An address that Azure mails when something looks wrong: the Hub or the proxy restarts or answers 5xx, the queue holds dead letters or a backlog, Cosmos DB throttles (429) or runs above 80 percent of its throughput, or storage sends out a lot of data. Empty (the default) makes no alerts. Not a secret."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.alert_email == "" || can(regex("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.alert_email))
+    error_message = "Use one mailbox address, such as ops@contestkeeper.com."
+  }
+}
+
+variable "alert_egress_gb_per_hour" {
+  description = "Storage alert: GB sent out of the downloads account in one hour. A download flood costs money by the GB, and the budget only warns a day later. Used only with alert_email."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.alert_egress_gb_per_hour > 0
+    error_message = "Use a number above 0."
+  }
 }
 
 variable "log_daily_quota_gb" {
@@ -179,12 +309,22 @@ variable "monthly_budget" {
   description = "A monthly cost budget for this environment's resource group, in the billing currency. Above 0 makes a budget that mails the owners and contributors of the group at 80 percent (forecast) and 100 percent. 0 makes none."
   type        = number
   default     = 0
+
+  validation {
+    condition     = var.monthly_budget >= 0
+    error_message = "The budget cannot be negative. 0 makes none."
+  }
 }
 
 variable "budget_start_date" {
   description = "When the budget starts, as 2026-12-01T00:00:00Z: the first day of a month, not before the current month. Empty (the default) uses the month the budget is first made in, which is then kept. Used only with monthly_budget."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.budget_start_date == "" || can(regex("^[0-9]{4}-(0[1-9]|1[0-2])-01T00:00:00Z$", var.budget_start_date))
+    error_message = "Use the first day of a month, such as 2026-12-01T00:00:00Z."
+  }
 }
 
 variable "legal_url" {
@@ -196,4 +336,83 @@ variable "legal_url" {
     condition     = var.legal_url == "" || can(regex("^https://[a-z0-9.-]+(/[a-z0-9-]+)*$", var.legal_url))
     error_message = "Use an https address without a trailing slash, such as https://contestkeeper.com/legal."
   }
+}
+
+variable "cosmos_autoscale_max_throughput" {
+  description = "The most RU/s the Hub's Cosmos database may scale to, in thousands from 1000 to 1000000. null (the default) keeps a manual 1000 RU/s, the free amount. With autoscale Azure bills each hour at the highest RU/s used (at least 10 percent of this) at 1.5 times the manual price, less the 1000 RU/s free tier. Switching between manual and autoscale, either way, is not done by Terraform (the azurerm provider refuses or Azure rejects it): run `az cosmosdb sql database throughput migrate` first, then apply."
+  type        = number
+  default     = null
+
+  validation {
+    # Azure takes an autoscale maximum only in steps of 1000 between 1000 and 1000000; catching it here fails the
+    # plan instead of the apply. The ternary, not ||, because Terraform before 1.12 evaluates both sides of || and
+    # a comparison with null is an error.
+    condition = var.cosmos_autoscale_max_throughput == null ? true : (
+      var.cosmos_autoscale_max_throughput >= 1000 && var.cosmos_autoscale_max_throughput <= 1000000 &&
+      var.cosmos_autoscale_max_throughput % 1000 == 0
+    )
+    error_message = "Use null for a manual 1000 RU/s, or a whole number of thousands from 1000 to 1000000."
+  }
+}
+
+variable "contest_mode_enabled" {
+  description = "Run a job that makes the Hub bigger around contests and normal size otherwise (contest_mode.tf). Develop only for now."
+  type        = bool
+  default     = false
+}
+
+variable "contest_hub_cpu" {
+  description = "CPU of the Hub while a contest is near or running."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = contains([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], var.contest_hub_cpu)
+    error_message = "Container Apps takes 0.25 to 2 vCPU in steps of 0.25."
+  }
+}
+
+variable "contest_hub_memory" {
+  description = "Memory of the Hub while a contest is near or running. Twice the vCPU."
+  type        = string
+  default     = "2Gi"
+
+  validation {
+    condition     = var.contest_hub_memory == "${var.contest_hub_cpu * 2}Gi"
+    error_message = "Container Apps wants twice the vCPU in Gi: 1 vCPU with 2Gi, 2 with 4Gi."
+  }
+}
+
+variable "contest_lead_minutes" {
+  description = "How long before a contest starts the Hub gets its bigger size."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.contest_lead_minutes >= 0 && var.contest_lead_minutes <= 1440 && floor(var.contest_lead_minutes) == var.contest_lead_minutes
+    error_message = "Whole minutes, 0 to 1440."
+  }
+}
+
+variable "contest_grace_minutes" {
+  description = "How long after a contest ends the Hub keeps its bigger size."
+  type        = number
+  default     = 15
+
+  validation {
+    condition     = var.contest_grace_minutes >= 0 && var.contest_grace_minutes <= 1440 && floor(var.contest_grace_minutes) == var.contest_grace_minutes
+    error_message = "Whole minutes, 0 to 1440."
+  }
+}
+
+variable "contest_poll_cron" {
+  description = "How often the contest-mode job asks the Hub. Every request wakes a Hub that sleeps (min_replicas 0), so a short interval keeps it awake and costs money."
+  type        = string
+  default     = "*/5 * * * *"
+}
+
+variable "contest_scaler_image" {
+  description = "The image of the contest-mode job: any image with bash, curl and the Azure CLI."
+  type        = string
+  default     = "mcr.microsoft.com/azure-cli:2.67.0"
 }

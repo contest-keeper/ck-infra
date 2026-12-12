@@ -68,6 +68,7 @@ jobs:
         with:
           repository: contest-keeper/ck-infra
           ref: ${{ inputs.infra_ref }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ inputs.artifact }}
@@ -105,7 +106,16 @@ jobs:
             -backend-config="key=ck-website-${ENVIRONMENT}.tfstate" \
             -backend-config="use_azuread_auth=true" \
             -backend-config="use_oidc=true"
-          terraform apply -input=false -auto-approve -var-file="environments/${ENVIRONMENT}.tfvars"
+          terraform plan -input=false -lock-timeout=10m -var-file="environments/${ENVIRONMENT}.tfvars" -out=tfplan
+          # Only the resource addresses and actions, never values, so no secret can reach the summary.
+          {
+            echo "### Terraform plan (website ${ENVIRONMENT}, ck-infra ${INFRA_REF})"
+            echo
+            echo '```'
+            terraform show -no-color tfplan | grep -E '^ +# |^Plan:|^No changes' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          terraform apply -input=false -lock-timeout=10m tfplan
           echo "ACCOUNT=$(terraform output -raw storage_account)" >> "$GITHUB_ENV"
           echo "SITE_URL=$(terraform output -raw public_url)" >> "$GITHUB_ENV"
       - name: Upload the site

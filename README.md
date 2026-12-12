@@ -68,8 +68,8 @@ publishes with an SBOM and a signed build provenance attestation. Pin a version 
 ### Azure
 
 Run `infra/azure/bootstrap.sh` once, set the GitHub variables and environments it prints, then let
-`ck-hub` deploy: every merge to `develop` goes to the develop environment. Production is deployed by hand
-with the **Deploy to Azure** workflow ([`deploy-azure.yml`](.github/workflows/deploy-azure.yml)).
+`ck-hub` deploy: every merge to `develop` goes to the develop environment. Production is deployed after every Hub release, once a reviewer approves the `production` environment, or by hand
+with the **Deploy to Azure** workflow ([`deploy-azure.yml`](.github/workflows/deploy-azure.yml)); it runs release versions only.
 On Azure the Hub can answer on its own domain with a managed certificate (DNS records are made in
 Cloudflare by the deploy) and sends mail through Azure Communication Services Email
 ([`infra/azure/mail.tf`](infra/azure/mail.tf)). Details: [`docs/azure.md`](docs/azure.md).
@@ -91,7 +91,8 @@ After the first deploy, make the first organizer account
 - GitHub Actions signs in to Azure with OIDC: there is no client secret. Each environment has its own
   identity, and the GitHub environment rules decide who can deploy.
 - Cosmos DB has key sign-in switched off; the Hub uses its managed identity.
-- The Terraform state is private and holds secrets, such as the mail access key.
+- The Hub's secrets are in the Key Vault and never in the Terraform state. The state is still private: it holds
+  the mail access key (Azure reports it on the Communication Service) and the image pull token.
 
 ## Troubleshooting
 
