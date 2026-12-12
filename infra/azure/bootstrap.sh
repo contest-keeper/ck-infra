@@ -55,7 +55,8 @@ for namespace in Microsoft.App Microsoft.KeyVault Microsoft.OperationalInsights 
   az provider register --namespace "$namespace" --wait
 done
 
-az group create --name "$state_group" --location "$location" --output none
+# The state group may already exist in another region (the environments can move; the state stays): keep it.
+az group show --name "$state_group" --output none 2>/dev/null || az group create --name "$state_group" --location "$location" --output none
 for environment in "${environments[@]}"; do
   az group create --name "$env_group" --location "$location" --output none
 done
