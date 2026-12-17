@@ -217,7 +217,6 @@ resource "time_sleep" "hub_roles" {
     secret_roles = join(",", concat(
       azurerm_role_assignment.hub_config_signing_key[*].id,
       azurerm_role_assignment.hub_ingress_secret[*].id,
-      azurerm_role_assignment.hub_contest_mode_token[*].id,
       azurerm_role_assignment.hub_mail_key[*].id,
       [azurerm_role_assignment.hub_secret_key.id],
     ))
@@ -342,17 +341,6 @@ resource "azurerm_container_app" "hub" {
     content {
       name                = "mail-key"
       key_vault_secret_id = azurerm_key_vault_secret.mail_key[0].versionless_id
-      identity            = azurerm_user_assigned_identity.hub.id
-    }
-  }
-
-  # What the contest-mode job reads /api/v1/contest-mode with (contest_mode.tf).
-  dynamic "secret" {
-    for_each = local.contest_mode ? [1] : []
-
-    content {
-      name                = "contest-mode-token"
-      key_vault_secret_id = azurerm_key_vault_secret.contest_mode_token[0].versionless_id
       identity            = azurerm_user_assigned_identity.hub.id
     }
   }
@@ -489,15 +477,6 @@ resource "azurerm_container_app" "hub" {
         content {
           name        = "CK_INGRESS_SECRET"
           secret_name = "ingress-secret"
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.contest_mode ? [1] : []
-
-        content {
-          name        = "CK_CONTEST_MODE_TOKEN"
-          secret_name = "contest-mode-token"
         }
       }
 

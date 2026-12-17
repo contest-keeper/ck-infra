@@ -406,13 +406,7 @@ variable "contest_grace_minutes" {
 }
 
 variable "contest_poll_cron" {
-  description = "How often the contest-mode job asks the Hub. Every request wakes a Hub that sleeps (min_replicas 0), so a short interval keeps it awake and costs money."
+  description = "How often the contest-mode job runs. It reads the database and the judges, not the Hub, so it does not wake a Hub that sleeps; each run costs a few seconds of a small container."
   type        = string
   default     = "*/5 * * * *"
-}
-
-variable "contest_scaler_image" {
-  description = "The image of the contest-mode job: any image with bash, curl and the Azure CLI."
-  type        = string
-  default     = "mcr.microsoft.com/azure-cli:2.67.0"
 }
