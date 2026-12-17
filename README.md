@@ -103,7 +103,6 @@ After the first deploy, make the first organizer account
 
 ## Known limits
 
-- The production environment has not been deployed yet.
 - The ways to make the first account on Azure are not verified.
 
 ## Test
