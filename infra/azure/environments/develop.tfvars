@@ -12,8 +12,8 @@ min_replicas = 0
 # develop Hub is the only reason to raise it.
 hub_cpu    = 0.25
 hub_memory = "0.5Gi"
-# A job makes the Hub bigger (1 vCPU, 2Gi, never asleep) from 30 minutes before a contest until 15 after it.
-contest_mode_enabled = true
+# No contest mode here: the develop Hub keeps its small size during contests too (owner, 2026-12-19).
+contest_mode_enabled = false
 # The proxy in front of the Hub sleeps when idle. 1 keeps it always on, for about 6 USD a month.
 ingress_min_replicas = 0
 # The domain leads to the proxy, so what sticks send is queued while the Hub cannot take it.

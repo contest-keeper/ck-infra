@@ -79,3 +79,27 @@ run "up_size_must_be_twice_the_cpu" {
   }
   expect_failures = [var.contest_hub_memory]
 }
+
+# Owner, 2026-12-19: contest mode runs in production and not in develop. Reads both tfvars as text, as
+# production_never_sleeps.tftest.hcl does, so reverting either switch fails here.
+run "contest_mode_is_on_in_production" {
+  command = plan
+  variables {
+    contest_mode_enabled = tobool(regex("(?m)^contest_mode_enabled\\s*=\\s*(true|false)[ \\t\\r]*(#.*)?$", replace(file("environments/production.tfvars"), "/(?s)[/][*].*?[*][/]/", ""))[0])
+  }
+  assert {
+    condition     = var.contest_mode_enabled
+    error_message = "production.tfvars must set contest_mode_enabled = true: production runs bigger around contests."
+  }
+}
+
+run "contest_mode_is_off_in_develop" {
+  command = plan
+  variables {
+    contest_mode_enabled = tobool(regex("(?m)^contest_mode_enabled\\s*=\\s*(true|false)[ \\t\\r]*(#.*)?$", replace(file("environments/develop.tfvars"), "/(?s)[/][*].*?[*][/]/", ""))[0])
+  }
+  assert {
+    condition     = !var.contest_mode_enabled
+    error_message = "develop.tfvars must set contest_mode_enabled = false: the develop Hub does not grow during contests."
+  }
+}
