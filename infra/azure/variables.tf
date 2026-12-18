@@ -376,7 +376,7 @@ variable "cosmos_autoscale_max_throughput" {
 }
 
 variable "contest_mode_enabled" {
-  description = "Run a job that makes the Hub bigger around contests and normal size otherwise (contest_mode.tf). Develop only for now."
+  description = "Run a job that makes the Hub bigger around contests and normal size otherwise (contest_mode.tf)."
   type        = bool
   default     = false
 }

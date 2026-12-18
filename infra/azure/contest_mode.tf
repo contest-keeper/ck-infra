@@ -2,7 +2,6 @@
 # every few minutes. It reads the contests from the database (read-only), asks the judges for the times of contests
 # not over, and sets the Hub's size through the Azure API only when it differs. On any error it keeps the size. It
 # replaces the shell script and the Azure CLI image, and no longer calls the Hub, so it does not keep the Hub awake.
-# Develop only for now.
 #
 # The job changes cpu, memory and min replicas, so main.tf tells Terraform to leave those three alone. A size
 # change is a new revision: a restart and a history reload for every stick. That is why the job changes the size

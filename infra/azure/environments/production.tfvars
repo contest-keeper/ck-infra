@@ -13,10 +13,12 @@ region_code  = "plc"
 # D6: production never sleeps. min_replicas and ingress_min_replicas stay at 1, so nobody lowers them to save
 # money (about 11-13 USD a month is accepted, budget 15). tests/production_never_sleeps.tftest.hcl fails if one is below 1.
 min_replicas = 1
-# Sized for a launch of 10 to 20 sticks. Raise to 0.5 vCPU and 1Gi before a big contest: the Hub used about 0.3 core
-# for 500 simulated sticks (ck-hub docs/capacity.md).
+# The normal size, between contests. Around a contest the contest-mode job (contest_mode.tf) makes it bigger.
 hub_cpu    = 0.25
 hub_memory = "0.5Gi"
+# From 30 minutes before a contest until 15 after it the Hub runs at 1 vCPU and 2Gi, for up to 100 sticks at a time.
+# A 3-hour contest with 2 sticks made about 5000 requests, so 100 sticks make about 25 a second on average.
+contest_mode_enabled = true
 # The proxy is always on: one that has to wake can take longer than the 5 seconds a stick waits, and what the stick
 # sent is then not queued.
 ingress_min_replicas = 1
