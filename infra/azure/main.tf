@@ -218,6 +218,7 @@ resource "time_sleep" "hub_roles" {
       azurerm_role_assignment.hub_config_signing_key[*].id,
       azurerm_role_assignment.hub_ingress_secret[*].id,
       azurerm_role_assignment.hub_mail_key[*].id,
+      values(azurerm_role_assignment.hub_codeforces)[*].id,
       [azurerm_role_assignment.hub_secret_key.id],
     ))
   }
@@ -333,6 +334,17 @@ resource "azurerm_container_app" "hub" {
     name                = "secret-key"
     key_vault_secret_id = azurerm_key_vault_secret.secret_key.versionless_id
     identity            = azurerm_user_assigned_identity.hub.id
+  }
+
+  # Optional Codeforces API credentials (secrets.tf); without them the Hub reads public rounds only.
+  dynamic "secret" {
+    for_each = azurerm_key_vault_secret.codeforces
+
+    content {
+      name                = secret.key
+      key_vault_secret_id = secret.value.versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
+    }
   }
 
   dynamic "secret" {
@@ -486,6 +498,15 @@ resource "azurerm_container_app" "hub" {
         content {
           name        = "CK_CONFIG_SIGNING_KEY"
           secret_name = "config-signing-key"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.codeforces ? { CK_CODEFORCES_KEY = "codeforces-key", CK_CODEFORCES_SECRET = "codeforces-secret" } : {}
+
+        content {
+          name        = env.key
+          secret_name = env.value
         }
       }
 

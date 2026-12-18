@@ -111,3 +111,42 @@ run "no_signing_key_means_no_secret" {
     error_message = "Without a signing key there is nothing to store."
   }
 }
+
+run "codeforces_credentials_are_optional" {
+  command = plan
+
+  assert {
+    condition     = length(azurerm_key_vault_secret.codeforces) == 0 && !anytrue([for e in azurerm_container_app.hub.template[0].container[0].env : startswith(e.name, "CK_CODEFORCES")])
+    error_message = "Without Codeforces credentials the Hub gets no secret and no variable."
+  }
+}
+
+run "codeforces_credentials_reach_the_hub_as_vault_references" {
+  command = plan
+
+  variables {
+    codeforces_key    = "test-key"
+    codeforces_secret = "test-secret"
+  }
+
+  assert {
+    condition     = length(azurerm_key_vault_secret.codeforces) == 2 && length(azurerm_role_assignment.hub_codeforces) == 2
+    error_message = "Both Codeforces secrets need a vault secret and a read role for the Hub."
+  }
+
+  assert {
+    condition     = length([for e in azurerm_container_app.hub.template[0].container[0].env : e if startswith(e.name, "CK_CODEFORCES") && e.value == null && e.secret_name != null]) == 2
+    error_message = "CK_CODEFORCES_KEY and CK_CODEFORCES_SECRET must come from Container App secrets, not plain values."
+  }
+}
+
+run "codeforces_needs_both_values" {
+  command = plan
+
+  variables {
+    codeforces_key = "test-key"
+  }
+
+  expect_failures = [var.codeforces_secret]
+}
+
