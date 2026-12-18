@@ -53,6 +53,24 @@ run "enabled_makes_a_job_with_its_own_narrow_identity" {
   }
 }
 
+run "enabled_scaler_reads_cosmos_with_the_built_in_data_reader_role" {
+  command = plan
+  override_resource {
+    target          = azurerm_cosmosdb_account.this
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-ckhub/providers/Microsoft.DocumentDB/databaseAccounts/ckhub"
+    }
+  }
+  variables {
+    contest_mode_enabled = true
+  }
+  assert {
+    condition     = endswith(azurerm_cosmosdb_sql_role_assignment.scaler_read[0].role_definition_id, "/sqlRoleDefinitions/00000000-0000-0000-0000-000000000001")
+    error_message = "The job gets the Cosmos built-in Data Reader role (read-only), never the Data Contributor role."
+  }
+}
+
 run "up_size_must_be_twice_the_cpu" {
   command = plan
   variables {
