@@ -25,12 +25,8 @@ variables {
 run "off_by_default_makes_nothing" {
   command = plan
   assert {
-    condition     = length(azurerm_container_app_job.contest_scaler) == 0 && length(azurerm_key_vault_secret.contest_mode_token) == 0
+    condition     = length(azurerm_container_app_job.contest_scaler) == 0 && length(azurerm_cosmosdb_sql_role_assignment.scaler_read) == 0
     error_message = "Contest mode is off unless an environment turns it on."
-  }
-  assert {
-    condition     = length([for e in azurerm_container_app.hub.template[0].container[0].env : e if e.name == "CK_CONTEST_MODE_TOKEN"]) == 0
-    error_message = "Without contest mode the Hub has no token, so its contest-mode route stays 404."
   }
 }
 
@@ -52,8 +48,26 @@ run "enabled_makes_a_job_with_its_own_narrow_identity" {
     error_message = "The job has its own identity, not the Hub's."
   }
   assert {
-    condition     = length([for s in azurerm_container_app_job.contest_scaler[0].secret : s if s.value == null]) == 1
-    error_message = "The job's token is a Key Vault reference, not a value."
+    condition     = azurerm_container_app_job.contest_scaler[0].template[0].container[0].image == var.image && azurerm_container_app_job.contest_scaler[0].template[0].container[0].args[0] == "contest-size"
+    error_message = "The job runs the Hub's own image as ck-hub contest-size, not an Azure CLI image."
+  }
+}
+
+run "enabled_scaler_reads_cosmos_with_the_built_in_data_reader_role" {
+  command = plan
+  override_resource {
+    target          = azurerm_cosmosdb_account.this
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-ckhub/providers/Microsoft.DocumentDB/databaseAccounts/ckhub"
+    }
+  }
+  variables {
+    contest_mode_enabled = true
+  }
+  assert {
+    condition     = endswith(azurerm_cosmosdb_sql_role_assignment.scaler_read[0].role_definition_id, "/sqlRoleDefinitions/00000000-0000-0000-0000-000000000001")
+    error_message = "The job gets the Cosmos built-in Data Reader role (read-only), never the Data Contributor role."
   }
 }
 
