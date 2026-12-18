@@ -17,7 +17,13 @@ resource "time_sleep" "key_writer" {
 locals {
   # 32 bits of SHA-256: enough to see that a value changed, far too little to learn anything about it.
   config_signing_key_fingerprint = var.config_signing_key != "" ? parseint(substr(sha256(var.config_signing_key), 0, 8), 16) : 0
-  mail_key_fingerprint           = local.mail ? parseint(substr(sha256(azurerm_communication_service.mail[0].primary_key), 0, 8), 16) : 0
+  codeforces                     = nonsensitive(var.codeforces_key != "" && var.codeforces_secret != "") # only whether they are set
+  # Secret name in the vault and in the Container App -> value. 
+  codeforces_values = {
+    "codeforces-key"    = var.codeforces_key
+    "codeforces-secret" = var.codeforces_secret
+  }
+  mail_key_fingerprint = local.mail ? parseint(substr(sha256(azurerm_communication_service.mail[0].primary_key), 0, 8), 16) : 0
 }
 
 resource "azurerm_key_vault_secret" "config_signing_key" {
@@ -31,6 +37,27 @@ resource "azurerm_key_vault_secret" "config_signing_key" {
   tags             = var.tags
 
   depends_on = [time_sleep.vault_writer]
+}
+
+# Optional: the owner's Codeforces API key and secret, so the Hub can read private gym and group rounds.
+resource "azurerm_key_vault_secret" "codeforces" {
+  for_each = toset(local.codeforces ? ["codeforces-key", "codeforces-secret"] : [])
+
+  name             = each.key
+  key_vault_id     = azurerm_key_vault.this.id
+  value_wo         = local.codeforces_values[each.key]
+  value_wo_version = parseint(substr(sha256(local.codeforces_values[each.key]), 0, 8), 16)
+  tags             = var.tags
+
+  depends_on = [time_sleep.vault_writer]
+}
+
+resource "azurerm_role_assignment" "hub_codeforces" {
+  for_each = azurerm_key_vault_secret.codeforces
+
+  scope                = each.value.resource_versionless_id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.hub.principal_id
 }
 
 # Made fresh, never stored: version 1 is written once, and Terraform does not write it again unless the version

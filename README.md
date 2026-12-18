@@ -93,6 +93,9 @@ After the first deploy, make the first organizer account
 - Cosmos DB has key sign-in switched off; the Hub uses its managed identity.
 - The Hub's secrets are in the Key Vault and never in the Terraform state. The state is still private: it holds
   the mail access key (Azure reports it on the Communication Service) and the image pull token.
+- Optional Codeforces API credentials, for private gym and group rounds: put the key and secret in the GitHub
+  secrets `CK_CODEFORCES_KEY` and `CK_CODEFORCES_SECRET` of the Hub repository (set both or neither).
+  Create them in Codeforces (Settings, API) on the account that is a member of those groups or gyms.
 
 ## Troubleshooting
 

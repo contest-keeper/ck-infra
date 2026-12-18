@@ -49,6 +49,12 @@ on:
       config_signing_key:
         description: The key the Hub signs stick settings with (base64 seed), one per environment (production callers pass the secret CK_CONFIG_SIGNING_KEY_PRODUCTION). Empty means the Hub cannot sign.
         required: false
+      codeforces_key:
+        description: Codeforces API key, so the Hub can read private gym and group rounds. Empty means public rounds only; set it together with codeforces_secret.
+        required: false
+      codeforces_secret:
+        description: Codeforces API secret that goes with codeforces_key.
+        required: false
 
 permissions:
   contents: read
@@ -75,6 +81,8 @@ jobs:
       TF_VAR_image: ghcr.io/contest-keeper/ck-hub:${{ inputs.image_tag }}
       TF_VAR_registry_password: ${{ secrets.registry_token }}
       TF_VAR_config_signing_key: ${{ secrets.config_signing_key }}
+      TF_VAR_codeforces_key: ${{ secrets.codeforces_key }}
+      TF_VAR_codeforces_secret: ${{ secrets.codeforces_secret }}
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       # Per environment, so another deployment (a contest's own Hub) only needs other variables. Empty: no custom domain / no mail.
       TF_VAR_custom_domain: ${{ vars.HUB_DOMAIN }}

@@ -4,7 +4,7 @@
 set -uo pipefail
 f=.github/workflows/deploy.yml
 declared=$(awk '/^    secrets:/ { on=1; next } on && /^[a-z]/ { exit } on && /^      [A-Za-z0-9_]+:/ { gsub(/[: ]/, ""); print }' "$f" | sort | tr '\n' ' ')
-want="cloudflare_token config_signing_key registry_token "
+want="cloudflare_token codeforces_key codeforces_secret config_signing_key registry_token "
 if [ "$declared" != "$want" ]; then
   echo "FAIL: deploy.yml declares secrets '${declared}', expected '${want}'"
   exit 1

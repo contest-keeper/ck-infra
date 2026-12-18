@@ -156,6 +156,26 @@ variable "config_signing_key" {
   sensitive   = true
 }
 
+variable "codeforces_key" {
+  description = "Codeforces API key (the Hub's CK_CODEFORCES_KEY), so the Hub can read private gym and group rounds. Optional: with codeforces_secret empty the Hub reads public rounds only, as before. Keep it in the GitHub secret CK_CODEFORCES_KEY and never in git. It is written to the Key Vault with a write-only value, so the state never holds it (secrets.tf). Set both or neither."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "codeforces_secret" {
+  description = "Codeforces API secret that goes with codeforces_key (the Hub's CK_CODEFORCES_SECRET). GitHub secret CK_CODEFORCES_SECRET."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  # The Hub refuses to start with only one of the two, so stop the plan instead of a broken revision.
+  validation {
+    condition     = (var.codeforces_key == "") == (var.codeforces_secret == "")
+    error_message = "Set both codeforces_key and codeforces_secret, or neither."
+  }
+}
+
 variable "custom_domain" {
   description = "A hostname the Hub also answers on, for example hub.dev.contestkeeper.com. Azure makes and renews its certificate. The DNS records in docs/azure.md must exist before this is applied. Leave empty to use only Azure's own address."
   type        = string

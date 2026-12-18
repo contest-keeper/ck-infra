@@ -39,3 +39,5 @@ jobs:
       cloudflare_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       # Production signs with its own key. Never fall back to the develop key: sticks would accept develop-signed settings.
       config_signing_key: ${{ inputs.environment == 'production' && secrets.CK_CONFIG_SIGNING_KEY_PRODUCTION || inputs.environment == 'develop' && secrets.CK_CONFIG_SIGNING_KEY || '' }}
+      codeforces_key: ${{ secrets.CK_CODEFORCES_KEY }}
+      codeforces_secret: ${{ secrets.CK_CODEFORCES_SECRET }}
