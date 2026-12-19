@@ -65,6 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     # A first production build took 14 minutes (5 of them the certificate), plus up to 10 for each state lock wait.
     timeout-minutes: 45
+    # A timeout mid-apply leaves the state blob leased: run `terraform force-unlock <lock id>` (the id is in the next run's lock error) or break the lease on the tfstate blob.
     environment: ${{ inputs.environment }}
     # One deploy at a time per environment, and never cancel one half way.
     concurrency:

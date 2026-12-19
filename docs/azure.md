@@ -316,6 +316,10 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
 - **Updating the Hub** is running the workflow with a new version. Rolling back is running it with the old one.
+- **A deploy that timed out** (45 minutes for the Hub, 30 for the website) can leave the Terraform state blob leased,
+  and the next run then fails on the lock. Run `terraform force-unlock <lock id>` in that environment's `infra/` folder
+  (the id is in the error), or break the lease: `az storage blob lease break --account-name <state account>
+  --container-name tfstate-<environment> --blob-name <key> --auth-mode login`.
 - **Destroying.** The Cosmos DB account has `prevent_destroy`, so `terraform destroy` stops at it. To delete the
   data on purpose, remove that `lifecycle` block in `infra/azure/cosmos.tf` and apply, then destroy: this removes everything, including the data. If `outage_queue` is on, the Service Bus namespace in
   `infra/azure/queue.tf` has the same `prevent_destroy`: remove its `lifecycle` block too, which also deletes the
