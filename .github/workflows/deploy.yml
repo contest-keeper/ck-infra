@@ -1,7 +1,7 @@
 name: Deploy Hub (reusable)
 
 # Plans and applies the Terraform in infra/azure for one environment. Other repositories call it
-# (ck-hub does, after every develop build and every release); deploy-azure.yml runs it by hand.
+# (ck-hub does, after every develop build and every promotion to main); deploy-azure.yml runs it by hand.
 #
 # It signs in to Azure with OIDC: no password or client secret is stored anywhere. Each environment
 # has its own Azure identity with rights on its own resource group only, and Azure only accepts

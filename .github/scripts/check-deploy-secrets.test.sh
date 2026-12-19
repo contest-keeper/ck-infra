@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deploy.yml declares only the secrets it uses. The Neon key went with the move to Cosmos DB; no caller passes it
-# (ck-hub develop.yml and release.yml were checked). Run from the repository root.
+# (ck-hub develop.yml and production.yml were checked). Run from the repository root.
 set -uo pipefail
 f=.github/workflows/deploy.yml
 declared=$(awk '/^    secrets:/ { on=1; next } on && /^[a-z]/ { exit } on && /^      [A-Za-z0-9_]+:/ { gsub(/[: ]/, ""); print }' "$f" | sort | tr '\n' ' ')
