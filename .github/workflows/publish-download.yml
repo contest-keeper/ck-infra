@@ -32,6 +32,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: ${{ inputs.environment }}
     concurrency:
       group: azure-download-${{ inputs.environment }}-${{ inputs.folder }}

@@ -63,6 +63,8 @@ permissions:
 jobs:
   terraform:
     runs-on: ubuntu-latest
+    # A first production build took 14 minutes (5 of them the certificate), plus up to 10 for each state lock wait.
+    timeout-minutes: 45
     environment: ${{ inputs.environment }}
     # One deploy at a time per environment, and never cancel one half way.
     concurrency:
