@@ -14,7 +14,7 @@ What each one contains:
 | Container App + environment | Runs the Hub image. Azure gives it an `https://....azurecontainerapps.io` address with its own certificate. One copy at most: the Hub counts login lockouts in memory. |
 | Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Develop and production scale automatically up to 4000 RU/s (`cosmos_autoscale_max_throughput`); an environment without that value keeps a manual 1000 RU/s. Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
 | Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity) and the secrets of the Hub and the proxy: the settings signing key, the proxy's secret and the mail key ([`secrets.tf`](../infra/azure/secrets.tf)). Terraform writes those with write-only values, so its state never holds them. The Hub has no role on the vault: it may read only its own three secrets, use the key `org-data-kek` (wrap and unwrap only; it wraps the organisations' data keys and the stick secrets), and the proxy may read only its own one secret. The deploy identity holds Key Vault Crypto Officer on the vault to make that key, so `bootstrap.sh` must be run again before the deploy that adds it. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
-| Log Analytics workspace | The Hub's logs (30 days). |
+| Log Analytics workspace | The Hub's logs (30 days, the shortest Azure keeps), sent by a diagnostic setting on the Container Apps environment. In production (`audit_logs`) also who wrote or deleted data: Cosmos DB control-plane requests, blob writes and deletes, Service Bus operations and mail sent; never reads. |
 
 Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier).
 Autoscale bills each hour above 1000 RU/s at 1.5 times the manual price: nothing when idle, about 260 USD for a whole
@@ -61,9 +61,10 @@ admin rights on the GitHub organization.
    `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
-   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Storage Blob
-   Data Contributor and Reader on the whole group, so it can read, write and delete blobs in every container of the
-   group, recordings included; it has no Contributor and cannot change roles) that the publish workflow uses when
+   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Reader on the
+   group and Storage Blob Data Contributor on the `downloads` container of `stckhub<env>plc001` and the `$web`
+   container of `stckweb<env>plc001` only, never recordings; it has no Contributor and cannot change roles; those
+   accounts are made by the first deploy, so run the script again after it) that the publish workflow uses when
    `AZURE_PUBLISH_CLIENT_ID_<ENV>` is set, and puts a `CanNotDelete` lock on the state group. To change that group
    yourself, remove the lock first (`az lock delete --name keep-state --resource-group rg-ckhub-tfstate`); a run with
    `REMOVE_OLD_STATE_ROLE=1` takes it off and puts it back by itself. After a manual change, put it back with
@@ -100,6 +101,10 @@ ck-hub create-org <slug> --name "<Name>" --owner you@example.org "${db[@]}"    #
 az cosmosdb sql role assignment list -g rg-ckhub -a <cosmos account> -o table
 az cosmosdb sql role assignment delete -g rg-ckhub -a <cosmos account> --role-assignment-id <its id> --yes
 ```
+
+In production the `keep-data` lock on the Cosmos account (see Safety below) also blocks the last command: as Owner,
+run `az lock delete --name keep-data --resource <cosmos account resource id>` first, check with `role assignment list`
+that the assignment is gone, then put the lock back with `bash infra/azure/bootstrap.sh production <region>`.
 
 Not verified against Azure yet. Running `/ck-hub create-user` inside the container with `az containerapp exec` is not
 verified either: the password prompt needs a terminal.
@@ -312,7 +317,7 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **Public endpoints, Entra-only keys.** Key Vault, Cosmos DB, both storage accounts and Service Bus answer on public
   addresses: Container Apps on the Consumption plan have no stable outgoing address to allow-list, and Service Bus
   Basic has no network rules. What guards them is that account keys are off (Cosmos, storage, Service Bus) or kept
-  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Storage Blob Data Contributor and Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
+  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
   mail service is the exception; it lives in a Container App secret and in the state.
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
@@ -327,4 +332,16 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
   messages waiting in the queue. The Key Vault (`azurerm_key_vault.this`) and the downloads storage account
   (`azurerm_storage_account.downloads`), both in `infra/azure/main.tf`, have `prevent_destroy` too: remove their
   `lifecycle` blocks as well, which deletes the secrets and the recordings kept there. Keep all of these safeguards
-  for ordinary deployments. If you added Azure locks on the data (`az lock create`), delete them first (`az lock delete`), or the destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.
+  for ordinary deployments. In production, `bootstrap.sh` also puts a `keep-data` lock (CanNotDelete) on the Cosmos
+  account, the Key Vault, the Service Bus namespace and the downloads storage account; delete those first, or the
+  destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.
+- **The `keep-data` locks (production).** Terraform cannot make them (the deploy identity is a Contributor), so
+  `bootstrap.sh production` does, as Owner, for the ones that exist: run it again after the first deploy. An ordinary
+  deploy (a new image) only updates these resources and is not affected. A lock also blocks deleting anything under
+  the locked resource, so these applies fail with `ScopeLocked` until the lock is off: turning contest mode off (it
+  deletes the job's Cosmos role), removing the Codeforces keys (the Hub's roles on those secrets), turning
+  `outage_queue` or `audit_logs` off, or removing a container or a diagnostic setting. Then:
+  `az lock delete --name keep-data --resource <resource id>`, deploy, and run `bootstrap.sh production` again (or
+  `az lock create --name keep-data --lock-type CanNotDelete --resource <resource id>`). Data inside the account
+  (blobs, documents, messages, secrets) is not protected by a lock: soft delete, continuous backup and purge
+  protection cover that.

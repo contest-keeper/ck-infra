@@ -103,3 +103,18 @@ run "contest_mode_is_off_in_develop" {
     error_message = "develop.tfvars must set contest_mode_enabled = false: the develop Hub does not grow during contests."
   }
 }
+
+# The deploy (deploy.yml) sets the Hub back to this size when contest mode is off, because main.tf ignores the size.
+# Without the output it skips that step, and a Hub the job left big stays big (develop did, 2026-12-19).
+run "contest_mode_off_hands_the_normal_size_to_the_deploy" {
+  command = plan
+  variables {
+    hub_cpu      = 0.5
+    hub_memory   = "1Gi"
+    min_replicas = 0
+  }
+  assert {
+    condition     = !output.hub_size.contest_mode && output.hub_size.cpu == 0.5 && output.hub_size.memory == "1Gi" && output.hub_size.min_replicas == 0
+    error_message = "hub_size must tell the deploy that contest mode is off and give the tfvars size."
+  }
+}

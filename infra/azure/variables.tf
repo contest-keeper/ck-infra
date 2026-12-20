@@ -336,6 +336,12 @@ variable "log_daily_quota_gb" {
   default     = -1
 }
 
+variable "audit_logs" {
+  description = "Sends who wrote or deleted data in Cosmos DB, the downloads storage, Service Bus and mail to the log workspace. Off saves the ingestion (develop); production turns it on."
+  type        = bool
+  default     = false
+}
+
 variable "monthly_budget" {
   description = "A monthly cost budget for this environment's resource group, in the billing currency. Above 0 makes a budget that mails the owners and contributors of the group at 80 percent (forecast) and 100 percent. 0 makes none."
   type        = number
