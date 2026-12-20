@@ -76,6 +76,12 @@ jobs:
           repository: contest-keeper/ck-infra
           ref: ${{ inputs.infra_ref }}
           persist-credentials: false
+      - name: Check the Terraform takes the built site
+        run: |
+          # An older infra_ref has no site_directory: its plan would ignore the site, go green and leave the old one live.
+          grep -q '^variable "site_directory"' infra/website/variables.tf || {
+            echo "ck-infra ${INFRA_REF} has no site_directory in infra/website: promote ck-infra develop (static assets) to ${INFRA_REF} first" >&2; exit 1
+          }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ${{ inputs.artifact }}
@@ -119,6 +125,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           terraform apply -input=false -lock-timeout=10m tfplan
           echo "SITE_URL=$(terraform output -raw public_url)" >> "$GITHUB_ENV"
+      - name: Check plain HTTP is redirected
+        run: |
+          # Files are served before the Worker's script runs, so only the zone setting redirects plain HTTP.
+          answer=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 20 "http://${TF_VAR_public_hostname}/favicon.svg")
+          case "$answer" in
+            "301 https://"*|"308 https://"*) ;;
+            *) echo "http://${TF_VAR_public_hostname}/favicon.svg answered '${answer}', not a redirect to https: turn on Always Use HTTPS (Cloudflare > SSL/TLS > Edge Certificates)" >&2; exit 1 ;;
+          esac
       - name: Show the address
         run: |
           {

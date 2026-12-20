@@ -66,6 +66,14 @@ run "only_latest_json_reaches_storage" {
   }
 }
 
+run "the_version_tag_follows_the_files" {
+  command = plan
+  assert {
+    condition     = cloudflare_workers_script.site[0].annotations.workers_tag == sha256("index.html${filesha256("tests/site/index.html")}")
+    error_message = "workers_tag must change with the site files (provider bug #7532), or a files-only deploy fails after apply."
+  }
+}
+
 run "a_missing_site_is_refused" {
   command = plan
   variables {

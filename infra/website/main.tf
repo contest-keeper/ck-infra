@@ -99,7 +99,12 @@ resource "cloudflare_workers_script" "site" {
     }
   }
   bindings = [{ type = "assets", name = "ASSETS" }]
-  content  = <<-EOT
+  # A configured value that changes with the files: without it a deploy that changes only files fails with "inconsistent
+  # result after apply" on etag (cloudflare/terraform-provider-cloudflare#7532). 64 hex characters, under the 100 allowed.
+  annotations = {
+    workers_tag = sha256(join("", [for f in sort(fileset(var.site_directory, "**")) : "${f}${filesha256("${var.site_directory}/${f}")}"]))
+  }
+  content = <<-EOT
     // Runs only for paths with no static file. Made by Terraform.
     const HEADERS = ${jsonencode(local.security_headers)};
     export default {
