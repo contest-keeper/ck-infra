@@ -102,6 +102,10 @@ az cosmosdb sql role assignment list -g rg-ckhub -a <cosmos account> -o table
 az cosmosdb sql role assignment delete -g rg-ckhub -a <cosmos account> --role-assignment-id <its id> --yes
 ```
 
+In production the `keep-data` lock on the Cosmos account (see Safety below) also blocks the last command: as Owner,
+run `az lock delete --name keep-data --resource <cosmos account resource id>` first, check with `role assignment list`
+that the assignment is gone, then put the lock back with `bash infra/azure/bootstrap.sh production <region>`.
+
 Not verified against Azure yet. Running `/ck-hub create-user` inside the container with `az containerapp exec` is not
 verified either: the password prompt needs a terminal.
 

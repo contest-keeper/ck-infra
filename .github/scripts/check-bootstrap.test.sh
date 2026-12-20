@@ -39,6 +39,8 @@ grep -qE '^az storage account blob-service-properties update' "$f" || fail "vers
 grep -q -- '--enable-delete-retention true' "$f" || fail "the state account keeps no deleted blobs"
 # Terraform cannot lock (the deploy identity is a Contributor), so bootstrap.sh locks production's data stores.
 grep -q 'az lock create --name keep-data --lock-type CanNotDelete --resource "\$id"' "$f" || fail "production's data stores are not locked"
+# A failed listing must stop the run, not lock nothing.
+grep -q 'data_ids=$(az resource list' "$f" || fail "the data stores are listed inside the for loop"
 
 [ "$failed" = 0 ] && echo "check-bootstrap: ok"
 exit "$failed"

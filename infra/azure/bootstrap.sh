@@ -228,16 +228,23 @@ for environment in "${environments[@]}"; do
   # this again after it.
   az role assignment create --assignee-object-id "$publish_principal" --assignee-principal-type ServicePrincipal \
     --role "Reader" --scope "$group_id" --output none
-  env_short="${environment/develop/dev}"
-  env_short="${env_short/production/prod}"
-  for target in "stckhub${env_short}plc001/downloads" "stckweb${env_short}plc001/\$web"; do
-    account_id=$(az storage account show --name "${target%%/*}" --resource-group "$env_group" --query id -o tsv 2>/dev/null || true)
+  # The accounts are found by their tag, like publish-download.yml does, so another name or region code still works.
+  # shellcheck disable=SC2016 # $web is the container's name
+  for target in 'downloads downloads' 'website $web'; do
+    component="${target% *}"
+    account_id=$(az storage account list --resource-group "$env_group" --query "[?tags.component=='$component'].id | [0]" -o tsv)
     if [[ -z "$account_id" ]]; then
-      echo "No storage account ${target%%/*} yet: run this again after the first deploy to let ${publish_app} write to it."
+      echo "No ${component} storage account yet: run this again after the first deploy to let ${publish_app} write to it."
       continue
     fi
     az role assignment create --assignee-object-id "$publish_principal" --assignee-principal-type ServicePrincipal \
-      --role "Storage Blob Data Contributor" --scope "${account_id}/blobServices/default/containers/${target#*/}" --output none
+      --role "Storage Blob Data Contributor" --scope "${account_id}/blobServices/default/containers/${target#* }" --output none
+  done
+  # An earlier run gave this identity blob write on the whole group, recordings included: take that off.
+  old_ids=$(az role assignment list --assignee "$publish_principal" --scope "$group_id" \
+    --role "Storage Blob Data Contributor" --query "[?scope=='$group_id'].id" -o tsv)
+  for old in $old_ids; do
+    az role assignment delete --ids "$old" --output none
   done
   publish_client_ids[$environment]="$publish_id"
 done
@@ -252,7 +259,9 @@ lock_state
 # locked, so run this again after the first deploy. A lock also blocks deleting what lies under it (role assignments
 # on a secret or the queue, the contest job's Cosmos role, a container, a diagnostic setting): see docs/azure.md.
 if [[ "${environments[0]}" == production ]]; then
-  for id in $(az resource list --resource-group "$env_group" --query "[?type=='Microsoft.DocumentDB/databaseAccounts' || type=='Microsoft.KeyVault/vaults' || type=='Microsoft.ServiceBus/namespaces' || (type=='Microsoft.Storage/storageAccounts' && tags.component=='downloads')].id" -o tsv); do
+  # Listed on its own line: inside `for` a failed listing would lock nothing and still print Done.
+  data_ids=$(az resource list --resource-group "$env_group" --query "[?type=='Microsoft.DocumentDB/databaseAccounts' || type=='Microsoft.KeyVault/vaults' || type=='Microsoft.ServiceBus/namespaces' || (type=='Microsoft.Storage/storageAccounts' && tags.component=='downloads')].id" -o tsv)
+  for id in $data_ids; do
     if [[ -z "$(az lock list --resource "$id" --query "[?name=='keep-data'].name" -o tsv)" ]]; then
       az lock create --name keep-data --lock-type CanNotDelete --resource "$id" \
         --notes "Keeper Hub data (bootstrap.sh)" --output none
