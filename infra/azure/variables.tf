@@ -183,7 +183,7 @@ variable "custom_domain" {
 
   validation {
     condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_domain))
-    error_message = "Use a lowercase hostname with at least three labels, such as hub.dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: adopt-dns.tf would take over its records."
+    error_message = "Use a lowercase hostname with at least three labels, such as hub.dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: its record is the website's."
   }
 }
 
@@ -222,7 +222,7 @@ variable "mail_domain" {
 
   validation {
     condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.mail_domain))
-    error_message = "Use a lowercase subdomain with at least three labels, such as mail.dev.contestkeeper.com. The root domain keeps the SPF record of the mail forwarding, and adopt-dns.tf would take it over."
+    error_message = "Use a lowercase subdomain with at least three labels, such as mail.dev.contestkeeper.com. The root domain keeps the SPF record of the mail forwarding."
   }
 
   validation {
@@ -242,8 +242,19 @@ variable "mail_dmarc_policy" {
   }
 }
 
+variable "zone_domain" {
+  description = "The Cloudflare zone's own domain, for example contestkeeper.com. Set in one environment only (production): it then owns the records and settings of the whole zone (zone.tf). Empty in every other environment, which share the zone."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.zone_domain == "" || can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.[a-z]{2,}$", var.zone_domain))
+    error_message = "Use the registered domain itself, such as contestkeeper.com."
+  }
+}
+
 variable "mail_dmarc_report_address" {
-  description = "A mailbox that receives the aggregate DMARC reports (rua). Empty asks for none. Used only with mail_dmarc_policy."
+  description = "A mailbox that receives the aggregate DMARC reports (rua), for the mail_domain record and, where zone_domain is set, the apex one. Cloudflare DMARC Management gives one for free. Empty asks for none."
   type        = string
   default     = ""
 

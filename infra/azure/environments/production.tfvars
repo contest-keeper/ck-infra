@@ -32,6 +32,9 @@ log_daily_quota_gb = 0.15
 monthly_budget = 15
 # The legal pages the Hub links to.
 legal_url = "https://contestkeeper.com/legal"
+# Production owns the records and settings of the whole Cloudflare zone (zone.tf): apex DMARC, CAA, DNSSEC, www. Develop
+# shares the zone and must not set it.
+zone_domain = "contestkeeper.com"
 # Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
 mail_dmarc_policy = "quarantine"
 # The Hub's database scales up to 4000 RU/s instead of refusing requests (429) past the free 1000 (owner, 2026-12-11).
