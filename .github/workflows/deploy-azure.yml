@@ -41,3 +41,6 @@ jobs:
       config_signing_key: ${{ inputs.environment == 'production' && secrets.CK_CONFIG_SIGNING_KEY_PRODUCTION || inputs.environment == 'develop' && secrets.CK_CONFIG_SIGNING_KEY || '' }}
       codeforces_key: ${{ secrets.CK_CODEFORCES_KEY }}
       codeforces_secret: ${{ secrets.CK_CODEFORCES_SECRET }}
+      # Environment secrets, made by hand (docs/azure.md, "Behind Cloudflare").
+      hub_origin_cert_pem: ${{ secrets.HUB_ORIGIN_CERT_PEM }}
+      hub_origin_key_pem: ${{ secrets.HUB_ORIGIN_KEY_PEM }}

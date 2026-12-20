@@ -27,11 +27,20 @@ ingress_min_replicas = 1
 ingress_serves_domain = true
 # About 4.5 GB of logs a month, under the 5 GB Log Analytics takes in for free. A burst can overshoot and be billed.
 log_daily_quota_gb = 0.15
+# Who wrote or deleted data (Cosmos control plane, blob writes and deletes, Service Bus operations, mail sent), into the
+# same workspace. At today's traffic a few MB a day, inside the free 5 GB a month; develop leaves it off.
+audit_logs = true
 # Azure mails the owners and contributors of the resource group when the month's cost is forecast to pass this, and
 # again when it does, in the billing currency of the subscription. It warns, it does not stop anything.
 monthly_budget = 15
 # The legal pages the Hub links to.
 legal_url = "https://contestkeeper.com/legal"
+# Production owns the records and settings of the whole Cloudflare zone (zone.tf): apex DMARC, CAA, DNSSEC, www. Develop
+# shares the zone and must not set it.
+zone_domain = "contestkeeper.com"
+# The Hub names of both environments, for the zone's Cloudflare rules (zone.tf). They act only once a name is proxied
+# (the GitHub environment variable HUB_BEHIND_CLOUDFLARE).
+cloudflare_hub_hosts = ["hub.contestkeeper.com", "hub-dev.contestkeeper.com"]
 # Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
 mail_dmarc_policy = "quarantine"
 # The Hub's database scales up to 4000 RU/s instead of refusing requests (429) past the free 1000 (owner, 2026-12-11).
