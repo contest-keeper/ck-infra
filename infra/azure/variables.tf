@@ -273,8 +273,9 @@ variable "cloudflare_ipv4_ranges" {
   ]
 
   validation {
-    condition     = alltrue([for r in var.cloudflare_ipv4_ranges : can(cidrhost(r, 0)) && !strcontains(r, ":")])
-    error_message = "Use IPv4 ranges in CIDR form, such as 173.245.48.0/20."
+    # An empty list would add no restriction at all: the proxy would accept anyone.
+    condition     = length(var.cloudflare_ipv4_ranges) > 0 && alltrue([for r in var.cloudflare_ipv4_ranges : can(cidrhost(r, 0)) && !strcontains(r, ":")])
+    error_message = "Give at least one IPv4 range in CIDR form, such as 173.245.48.0/20."
   }
 }
 

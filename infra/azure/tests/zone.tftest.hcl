@@ -45,7 +45,7 @@ run "production_owns_the_zone" {
     error_message = "DNSSEC must be on."
   }
   assert {
-    condition     = strcontains(cloudflare_dns_record.zone_dmarc[0].content, "p=reject") && strcontains(cloudflare_dns_record.zone_dmarc[0].content, "rua=mailto:reports@example.net")
+    condition     = contains([for t in split(";", cloudflare_dns_record.zone_dmarc[0].content) : trimspace(t)], "p=reject") && strcontains(cloudflare_dns_record.zone_dmarc[0].content, "rua=mailto:reports@example.net")
     error_message = "The apex DMARC rejects forged mail and asks for reports."
   }
   # A CA missing here can no longer renew: DigiCert for the Azure managed Hub certificates, the rest for Cloudflare's.

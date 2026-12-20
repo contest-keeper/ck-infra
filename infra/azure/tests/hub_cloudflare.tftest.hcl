@@ -100,3 +100,12 @@ run "zone_rules_never_challenge_sticks" {
     error_message = "Full (strict) to the origin, and Bot Fight Mode off: it challenges sticks and cannot be skipped on Free."
   }
 }
+
+# An empty allow-list would add no restriction, so the proxy would accept anyone.
+run "an_empty_cloudflare_allow_list_is_refused" {
+  command = plan
+  variables {
+    cloudflare_ipv4_ranges = []
+  }
+  expect_failures = [var.cloudflare_ipv4_ranges]
+}

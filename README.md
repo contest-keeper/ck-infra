@@ -79,7 +79,8 @@ After the first deploy, make the first organizer account
 - The Hub's secrets are in the Key Vault and never in the Terraform state. The state is still private: it holds
   the mail access key (Azure reports it on the Communication Service) and the image pull token.
 - Optional Codeforces API credentials, for private gym and group rounds: put the key and secret in the GitHub
-  secrets `CK_CODEFORCES_KEY` and `CK_CODEFORCES_SECRET` of the Hub repository (set both or neither).
+  secrets `CK_CODEFORCES_KEY` and `CK_CODEFORCES_SECRET` of the Hub repository (set both or neither), and in ck-infra
+  as well: a manual **Deploy to Azure** run reads this repository's secrets and would otherwise remove them.
   Create them in Codeforces (Settings, API) on the account that is a member of those groups or gyms.
 
 ## Troubleshooting
