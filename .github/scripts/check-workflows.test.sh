@@ -9,6 +9,8 @@
 #     and ck-infra deploy the same state from different repositories.
 #  4. publish-download.yml guards the version it writes to the public latest.json (behaviour tested below).
 #  5. deploy-website.yml applies the plan it summarised, never a fresh `-auto-approve` one.
+#  6. Every job that runs on a runner sets `timeout-minutes`: a hung deploy otherwise holds its environment's
+#     concurrency group (and the state lock) for GitHub's default of 6 hours.
 set -uo pipefail
 
 # Rule 1 on one file.
@@ -112,11 +114,24 @@ terraform_without_lock_timeout() {
     }' "$1"
 }
 
+# Rule 6 on one file: a job is a two-space key under `jobs:`; a reusable workflow call has no runs-on and is skipped.
+job_without_timeout() {
+  awk '
+    function flush() { if (job != "" && runs && !timeout) print FILENAME ": job " job " has no timeout-minutes"; job = "" }
+    /^jobs:/ { injobs = 1; next }
+    /^[^ #]/ { flush(); injobs = 0 }
+    injobs && /^  [A-Za-z0-9_-]+:/ { flush(); job = $1; sub(/:$/, "", job); runs = 0; timeout = 0 }
+    injobs && /^    runs-on:/ { runs = 1 }
+    injobs && /^    timeout-minutes:/ { timeout = 1 }
+    END { flush() }' "$1"
+}
+
 check_file() {
   local f="$1" out
   out=$(untrusted_in_run "$f"); [ -n "$out" ] && { echo "FAIL (1) untrusted expression in a run script:"; echo "$out"; return 1; }
   out=$(unprotected_checkouts "$f"); [ -n "$out" ] && { echo "FAIL (2) $out"; return 1; }
   out=$(terraform_without_lock_timeout "$f"); [ -n "$out" ] && { echo "FAIL (3) $f: terraform without -lock-timeout: $out"; return 1; }
+  out=$(job_without_timeout "$f"); [ -n "$out" ] && { echo "FAIL (6) $out"; return 1; }
   return 0
 }
 
@@ -160,7 +175,11 @@ expect() { # expect <ok|fail> <label> <file>
 }
 cat > "$tmp/w/good.yml" <<'YML'
 jobs:
+  call:
+    uses: ./.github/workflows/deploy.yml
   a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@abc
         with:
@@ -211,6 +230,11 @@ printf 'jobs:\n  a:\n    steps:\n      - run: terraform plan -out=tfplan # -lock
 expect fail "lock timeout only in inline shell comment" "$tmp/w/commented-lock.yml"
 printf 'jobs:\n  a:\n    steps:\n      - run: |\n          echo Planning # example command \\\n          terraform plan -out=tfplan\n' > "$tmp/w/comment-backslash.yml"
 expect fail "comment trailing backslash does not swallow next command" "$tmp/w/comment-backslash.yml"
+
+printf 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n' > "$tmp/w/no-timeout.yml"
+expect fail "second job without timeout-minutes" "$tmp/w/no-timeout.yml"
+printf 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n        timeout-minutes: 5\n' > "$tmp/w/step-timeout.yml"
+expect fail "timeout-minutes only on a step" "$tmp/w/step-timeout.yml"
 
 [ "$failed" = 0 ] && echo "check-workflows: ok"
 exit "$failed"

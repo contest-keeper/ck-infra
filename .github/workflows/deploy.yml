@@ -1,7 +1,7 @@
 name: Deploy Hub (reusable)
 
 # Plans and applies the Terraform in infra/azure for one environment. Other repositories call it
-# (ck-hub does, after every develop build and every release); deploy-azure.yml runs it by hand.
+# (ck-hub does, after every develop build and every promotion to main); deploy-azure.yml runs it by hand.
 #
 # It signs in to Azure with OIDC: no password or client secret is stored anywhere. Each environment
 # has its own Azure identity with rights on its own resource group only, and Azure only accepts
@@ -63,6 +63,9 @@ permissions:
 jobs:
   terraform:
     runs-on: ubuntu-latest
+    # A first production build took 14 minutes (5 of them the certificate), plus up to 10 for each state lock wait.
+    timeout-minutes: 45
+    # A timeout mid-apply leaves the state blob leased: run `terraform force-unlock <lock id>` (the id is in the next run's lock error) or break the lease on the tfstate blob.
     environment: ${{ inputs.environment }}
     # One deploy at a time per environment, and never cancel one half way.
     concurrency:
