@@ -74,9 +74,12 @@ if [[ -z "$storage_account" ]]; then
     --location "$location" --sku Standard_LRS --kind StorageV2 \
     --min-tls-version TLS1_2 --allow-blob-public-access false --allow-shared-key-access false \
     --output none
-  az storage account blob-service-properties update --account-name "$storage_account" \
-    --resource-group "$state_group" --enable-versioning true --output none
 fi
+# The state holds every secret of the environment: a bad write or delete must be undoable. Outside the `if`, so an
+# account made before this line gets it too (develop's did not have it).
+az storage account blob-service-properties update --account-name "$storage_account" \
+  --resource-group "$state_group" --enable-versioning true \
+  --enable-delete-retention true --delete-retention-days 30 --output none
 storage_id=$(az storage account show --name "$storage_account" --resource-group "$state_group" --query id -o tsv)
 state_group_id=$(az group show --name "$state_group" --query id -o tsv)
 
@@ -220,9 +223,28 @@ for environment in "${environments[@]}"; do
       fi
     done
   done
-  for role in "Storage Blob Data Contributor" "Reader"; do
+  # Reader on the group to find the accounts; blob writes only in the two containers it publishes to (installers in
+  # downloads, the website in $web), never recordings or status. Those accounts are made by the first deploy, so run
+  # this again after it.
+  az role assignment create --assignee-object-id "$publish_principal" --assignee-principal-type ServicePrincipal \
+    --role "Reader" --scope "$group_id" --output none
+  # The accounts are found by their tag, like publish-download.yml does, so another name or region code still works.
+  # shellcheck disable=SC2016 # $web is the container's name
+  for target in 'downloads downloads' 'website $web'; do
+    component="${target% *}"
+    account_id=$(az storage account list --resource-group "$env_group" --query "[?tags.component=='$component'].id | [0]" -o tsv)
+    if [[ -z "$account_id" ]]; then
+      echo "No ${component} storage account yet: run this again after the first deploy to let ${publish_app} write to it."
+      continue
+    fi
     az role assignment create --assignee-object-id "$publish_principal" --assignee-principal-type ServicePrincipal \
-      --role "$role" --scope "$group_id" --output none
+      --role "Storage Blob Data Contributor" --scope "${account_id}/blobServices/default/containers/${target#* }" --output none
+  done
+  # An earlier run gave this identity blob write on the whole group, recordings included: take that off.
+  old_ids=$(az role assignment list --assignee "$publish_principal" --scope "$group_id" \
+    --role "Storage Blob Data Contributor" --query "[?scope=='$group_id'].id" -o tsv)
+  for old in $old_ids; do
+    az role assignment delete --ids "$old" --output none
   done
   publish_client_ids[$environment]="$publish_id"
 done
@@ -231,6 +253,21 @@ done
 # with its group. A Contributor cannot remove a lock (that needs Owner or User Access Administrator). To change the
 # group yourself, run `az lock delete --name keep-state --resource-group <the state group>` first.
 lock_state
+
+# Production's data stores get the same lock, so neither the deploy identity nor a slip in the portal deletes them.
+# Terraform cannot make it: the deploy identity is a Contributor, which may not write locks. Only what exists is
+# locked, so run this again after the first deploy. A lock also blocks deleting what lies under it (role assignments
+# on a secret or the queue, the contest job's Cosmos role, a container, a diagnostic setting): see docs/azure.md.
+if [[ "${environments[0]}" == production ]]; then
+  # Listed on its own line: inside `for` a failed listing would lock nothing and still print Done.
+  data_ids=$(az resource list --resource-group "$env_group" --query "[?type=='Microsoft.DocumentDB/databaseAccounts' || type=='Microsoft.KeyVault/vaults' || type=='Microsoft.ServiceBus/namespaces' || (type=='Microsoft.Storage/storageAccounts' && tags.component=='downloads')].id" -o tsv)
+  for id in $data_ids; do
+    if [[ -z "$(az lock list --resource "$id" --query "[?name=='keep-data'].name" -o tsv)" ]]; then
+      az lock create --name keep-data --lock-type CanNotDelete --resource "$id" \
+        --notes "Keeper Hub data (bootstrap.sh)" --output none
+    fi
+  done
+fi
 
 cat <<EOF
 

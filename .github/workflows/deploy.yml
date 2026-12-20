@@ -1,7 +1,7 @@
 name: Deploy Hub (reusable)
 
 # Plans and applies the Terraform in infra/azure for one environment. Other repositories call it
-# (ck-hub does, after every develop build and every release); deploy-azure.yml runs it by hand.
+# (ck-hub does, after every develop build and every promotion to main); deploy-azure.yml runs it by hand.
 #
 # It signs in to Azure with OIDC: no password or client secret is stored anywhere. Each environment
 # has its own Azure identity with rights on its own resource group only, and Azure only accepts
@@ -12,12 +12,15 @@ name: Deploy Hub (reusable)
 #   AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE,
 #   AZURE_CLIENT_ID_DEVELOP, AZURE_CLIENT_ID_PRODUCTION   (bootstrap.sh prints them)
 #   OUTAGE_QUEUE   (per environment: true makes the queue and the proxy in front of the Hub. Run bootstrap.sh first)
-#   HUB_DOMAIN, MAIL_DOMAIN   (per environment: where the Hub answers and sends mail from, for example hub.dev.contestkeeper.com
+#   HUB_DOMAIN, MAIL_DOMAIN   (per environment: where the Hub answers and sends mail from, for example hub-dev.contestkeeper.com
 #                              and mail.dev.contestkeeper.com. Empty: no custom domain / no mail)
 #   IMAGE_PUBLISHER_SUBJECT   (per environment: the GitHub OIDC subject of the ck-os image workflow in that environment
 #                              of ck-os. Empty: no publisher identity)
 #   ALERT_EMAIL   (per environment: the address Azure mails when the Hub is down or erroring. Empty: no alerts, and a production deploy only warns)
 #   CLOUDFLARE_ZONE_ID   (the zone of the custom domain; not a secret. Empty: Terraform makes no DNS records)
+#   HUB_BEHIND_CLOUDFLARE   (per environment: true proxies HUB_DOMAIN through Cloudflare and lets only Cloudflare reach
+#                           the proxy app, see infra/azure/hub_cloudflare.tf. Deploy a new HUB_DOMAIN once without it first.
+#                           Needs the secrets hub_origin_cert_pem and hub_origin_key_pem)
 
 on:
   workflow_call:
@@ -44,10 +47,22 @@ on:
         description: GitHub token with read:packages, to pull a private Hub image
         required: false
       cloudflare_token:
-        description: Cloudflare API token that may edit DNS in the zone of the custom domain, and nothing else
+        description: Cloudflare API token that may edit DNS in the zone of the custom domain (docs/azure.md lists what zone_domain adds)
         required: false
       config_signing_key:
         description: The key the Hub signs stick settings with (base64 seed), one per environment (production callers pass the secret CK_CONFIG_SIGNING_KEY_PRODUCTION). Empty means the Hub cannot sign.
+        required: false
+      codeforces_key:
+        description: Codeforces API key, so the Hub can read private gym and group rounds. Empty means public rounds only; set it together with codeforces_secret.
+        required: false
+      codeforces_secret:
+        description: Codeforces API secret that goes with codeforces_key.
+        required: false
+      hub_origin_cert_pem:
+        description: The Cloudflare Origin CA certificate of HUB_DOMAIN (PEM), made by hand (docs/azure.md). Used only with HUB_BEHIND_CLOUDFLARE; callers pass the environment secret HUB_ORIGIN_CERT_PEM.
+        required: false
+      hub_origin_key_pem:
+        description: The private key of hub_origin_cert_pem (PEM); callers pass the environment secret HUB_ORIGIN_KEY_PEM.
         required: false
 
 permissions:
@@ -57,6 +72,9 @@ permissions:
 jobs:
   terraform:
     runs-on: ubuntu-latest
+    # A first production build took 14 minutes (5 of them the certificate), plus up to 10 for each state lock wait.
+    timeout-minutes: 45
+    # A timeout mid-apply leaves the state blob leased: run `terraform force-unlock <lock id>` (the id is in the next run's lock error) or break the lease on the tfstate blob.
     environment: ${{ inputs.environment }}
     # One deploy at a time per environment, and never cancel one half way.
     concurrency:
@@ -75,10 +93,15 @@ jobs:
       TF_VAR_image: ghcr.io/contest-keeper/ck-hub:${{ inputs.image_tag }}
       TF_VAR_registry_password: ${{ secrets.registry_token }}
       TF_VAR_config_signing_key: ${{ secrets.config_signing_key }}
+      TF_VAR_codeforces_key: ${{ secrets.codeforces_key }}
+      TF_VAR_codeforces_secret: ${{ secrets.codeforces_secret }}
+      TF_VAR_hub_origin_cert_pem: ${{ secrets.hub_origin_cert_pem }}
+      TF_VAR_hub_origin_key_pem: ${{ secrets.hub_origin_key_pem }}
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       # Per environment, so another deployment (a contest's own Hub) only needs other variables. Empty: no custom domain / no mail.
       TF_VAR_custom_domain: ${{ vars.HUB_DOMAIN }}
       TF_VAR_outage_queue: ${{ vars.OUTAGE_QUEUE == 'true' }}
+      TF_VAR_hub_behind_cloudflare: ${{ vars.HUB_BEHIND_CLOUDFLARE == 'true' }}
       TF_VAR_mail_domain: ${{ vars.MAIL_DOMAIN }}
       # Empty: alerts.tf makes nothing, and check-deploy-inputs.sh warns for production.
       TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}

@@ -1,12 +1,13 @@
 output "hub_url" {
   description = "Where organizers and sticks reach the Hub. HTTPS, with Azure's own certificate. Once the proxy serves the custom domain the Hub is internal, so this is the proxy's address."
   # The deploy checks this address from outside: the Hub's own address does not answer there once it is internal.
-  value = var.ingress_serves_domain ? "https://${azurerm_container_app.ingress[0].ingress[0].fqdn}" : "https://${azurerm_container_app.hub.ingress[0].fqdn}"
+  # Behind Cloudflare the Azure address refuses everyone but Cloudflare, the deploy's runner included.
+  value = local.hub_cf ? "https://${var.custom_domain}" : var.ingress_serves_domain ? "https://${azurerm_container_app.ingress[0].ingress[0].fqdn}" : "https://${azurerm_container_app.hub.ingress[0].fqdn}"
 }
 
 output "ingress_url" {
   description = "The proxy in front of the Hub, on Azure's own address. Its status page is at /status. Empty when outage_queue is off."
-  value       = var.outage_queue ? "https://${azurerm_container_app.ingress[0].ingress[0].fqdn}" : ""
+  value       = local.hub_cf ? "https://${var.custom_domain}" : var.outage_queue ? "https://${azurerm_container_app.ingress[0].ingress[0].fqdn}" : ""
 }
 
 output "container_app" {

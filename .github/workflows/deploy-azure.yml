@@ -2,7 +2,7 @@ name: Deploy to Azure
 
 # Run by hand from the Actions tab to plan or apply a Hub version in one environment. Normal
 # deployments need no clicking: ck-hub deploys develop after every merge to develop and production
-# after every release (see ck-hub/.github/workflows).
+# after every promotion of develop to main (see ck-hub/.github/workflows).
 
 on:
   workflow_dispatch:
@@ -39,3 +39,8 @@ jobs:
       cloudflare_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       # Production signs with its own key. Never fall back to the develop key: sticks would accept develop-signed settings.
       config_signing_key: ${{ inputs.environment == 'production' && secrets.CK_CONFIG_SIGNING_KEY_PRODUCTION || inputs.environment == 'develop' && secrets.CK_CONFIG_SIGNING_KEY || '' }}
+      codeforces_key: ${{ secrets.CK_CODEFORCES_KEY }}
+      codeforces_secret: ${{ secrets.CK_CODEFORCES_SECRET }}
+      # Environment secrets, made by hand (docs/azure.md, "Behind Cloudflare").
+      hub_origin_cert_pem: ${{ secrets.HUB_ORIGIN_CERT_PEM }}
+      hub_origin_key_pem: ${{ secrets.HUB_ORIGIN_KEY_PEM }}

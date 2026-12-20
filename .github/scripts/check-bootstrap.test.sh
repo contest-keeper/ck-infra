@@ -34,5 +34,13 @@ for role in "Key Vault Crypto Officer" "Key Vault Crypto User"; do
   grep -q "\"$role\"" "$f" || fail "bootstrap.sh does not let the deploy identity hand out $role"
 done
 
+# Versioning and soft delete were set only on a new state account, so develop's older one had neither.
+grep -qE '^az storage account blob-service-properties update' "$f" || fail "versioning is not set on an existing state account"
+grep -q -- '--enable-delete-retention true' "$f" || fail "the state account keeps no deleted blobs"
+# Terraform cannot lock (the deploy identity is a Contributor), so bootstrap.sh locks production's data stores.
+grep -q 'az lock create --name keep-data --lock-type CanNotDelete --resource "\$id"' "$f" || fail "production's data stores are not locked"
+# A failed listing must stop the run, not lock nothing.
+grep -q 'data_ids=$(az resource list' "$f" || fail "the data stores are listed inside the for loop"
+
 [ "$failed" = 0 ] && echo "check-bootstrap: ok"
 exit "$failed"

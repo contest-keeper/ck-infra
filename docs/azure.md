@@ -1,11 +1,16 @@
 # Keeper Hub on Azure
 
+**In short:** Terraform in `infra/azure` builds everything the Hub needs on Azure: the container, the database,
+the secrets vault, storage and mail. Run `bootstrap.sh` once per environment; after that, merges in ck-hub
+deploy by themselves. This guide covers the one-time setup, names, domains, mail and what to do when a deploy
+stops.
+
 Two environments, each in its own Azure subscription, with its own state, database and Azure identity. The resource group has the same name (`rg-ckhub`) in both, because the subscription is the environment:
 
 | Environment | Resource group | Runs | Deployed |
 |---|---|---|---|
 | `develop` | `rg-ckhub` | the newest `develop` build (`:sha-<commit>`), sleeps when idle | automatically after every merge to `develop` |
-| `production` | `rg-ckhub` | a released version (`:0.2.0`), always on | automatically after every Hub release, once you approve it |
+| `production` | `rg-ckhub` | a released version (`:0.2.0`), always on | automatically when `develop` is promoted to `main`, once you approve it |
 
 What each one contains:
 
@@ -14,7 +19,7 @@ What each one contains:
 | Container App + environment | Runs the Hub image. Azure gives it an `https://....azurecontainerapps.io` address with its own certificate. One copy at most: the Hub counts login lockouts in memory. |
 | Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Develop and production scale automatically up to 4000 RU/s (`cosmos_autoscale_max_throughput`); an environment without that value keeps a manual 1000 RU/s. Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
 | Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity) and the secrets of the Hub and the proxy: the settings signing key, the proxy's secret and the mail key ([`secrets.tf`](../infra/azure/secrets.tf)). Terraform writes those with write-only values, so its state never holds them. The Hub has no role on the vault: it may read only its own three secrets, use the key `org-data-kek` (wrap and unwrap only; it wraps the organisations' data keys and the stick secrets), and the proxy may read only its own one secret. The deploy identity holds Key Vault Crypto Officer on the vault to make that key, so `bootstrap.sh` must be run again before the deploy that adds it. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
-| Log Analytics workspace | The Hub's logs (30 days). |
+| Log Analytics workspace | The Hub's logs (30 days, the shortest Azure keeps), sent by a diagnostic setting on the Container Apps environment. In production (`audit_logs`) also who wrote or deleted data: Cosmos DB control-plane requests, blob writes and deletes, Service Bus operations and mail sent; never reads. |
 
 Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier).
 Autoscale bills each hour above 1000 RU/s at 1.5 times the manual price: nothing when idle, about 260 USD for a whole
@@ -25,10 +30,12 @@ A Container App kept on costs 5 to 10 EUR, almost nothing for one that sleeps. C
 
 1. A pull request is merged into `develop` in `ck-hub`: the workflow `develop.yml` builds the image, publishes
    `ghcr.io/contest-keeper/ck-hub:sha-<commit>` and `:develop`, and deploys it to the `develop` environment.
-2. `develop` is promoted to `main`. `release-please` opens a release pull request that raises the version from the
-   commit messages (`feat` raises the minor, `fix` the patch, `feat!` the major) and writes the changelog. Merging it
-   tags the release, publishes `:<version>` and `:latest`, and starts the production deploy, which waits for your
-   approval in the `production` environment.
+2. `release-please` keeps a release pull request open on `develop` that raises the version from the commit
+   messages (`feat` raises the minor, `fix` the patch, `feat!` the major) and writes the changelog. Merging it
+   tags the release.
+3. `develop` is promoted to `main`. The workflow `production.yml` tags the image of the release commit as
+   `:<version>`, `:<major>.<minor>` and `:latest` (it is not built again) and starts the production deploy, which
+   waits for your approval in the `production` environment.
 
 The version is never typed by hand. Rolling back is running **Deploy to Azure** with an older version.
 
@@ -43,8 +50,8 @@ admin rights on the GitHub organization.
 
 1. **Make the environments first**: `develop` and `production` in `ck-hub`, `ck-infra`, `ck-forge` and
    `ck-website` (Settings, Environments). On `production`, add yourself as a required reviewer and allow deployments
-   from `main` only in `ck-infra` and `ck-website`, and from `develop` only in `ck-hub` and `ck-forge` (their
-   releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
+   from `main` only in `ck-hub`, `ck-infra` and `ck-website` (ck-hub deploys production when `develop` is promoted to
+   `main`), and from `develop` only in `ck-forge` (its releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
    decide who can deploy: Azure trusts the environment name. Do this before the bootstrap: until the rules exist,
    any job naming the environment can sign in.
 
@@ -61,9 +68,10 @@ admin rights on the GitHub organization.
    `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
-   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Storage Blob
-   Data Contributor and Reader on the whole group, so it can read, write and delete blobs in every container of the
-   group, recordings included; it has no Contributor and cannot change roles) that the publish workflow uses when
+   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Reader on the
+   group and Storage Blob Data Contributor on the `downloads` container of `stckhub<env>plc001` and the `$web`
+   container of `stckweb<env>plc001` only, never recordings; it has no Contributor and cannot change roles; those
+   accounts are made by the first deploy, so run the script again after it) that the publish workflow uses when
    `AZURE_PUBLISH_CLIENT_ID_<ENV>` is set, and puts a `CanNotDelete` lock on the state group. To change that group
    yourself, remove the lock first (`az lock delete --name keep-state --resource-group rg-ckhub-tfstate`); a run with
    `REMOVE_OLD_STATE_ROLE=1` takes it off and puts it back by itself. After a manual change, put it back with
@@ -100,6 +108,10 @@ ck-hub create-org <slug> --name "<Name>" --owner you@example.org "${db[@]}"    #
 az cosmosdb sql role assignment list -g rg-ckhub -a <cosmos account> -o table
 az cosmosdb sql role assignment delete -g rg-ckhub -a <cosmos account> --role-assignment-id <its id> --yes
 ```
+
+In production the `keep-data` lock on the Cosmos account (see Safety below) also blocks the last command: as Owner,
+run `az lock delete --name keep-data --resource <cosmos account resource id>` first, check with `role assignment list`
+that the assignment is gone, then put the lock back with `bash infra/azure/bootstrap.sh production <region>`.
 
 Not verified against Azure yet. Running `/ck-hub create-user` inside the container with `az containerapp exec` is not
 verified either: the password prompt needs a terminal.
@@ -163,7 +175,7 @@ What the deploy needs, once per environment:
 | Where | Name | What |
 |---|---|---|
 | The calling repository's GitHub variables (organization or repository) | `CLOUDFLARE_ZONE_ID` | The zone id of the domain (Cloudflare, domain Overview, API section). Not a secret. |
-| The calling repository's GitHub environment `develop` or `production` | secret `CLOUDFLARE_API_TOKEN` | A token with **Zone → DNS → Edit** on that one zone, and nothing else. |
+| The calling repository's GitHub environment `develop` or `production` | secret `CLOUDFLARE_API_TOKEN` | A token with **Zone → DNS → Edit** on that one zone, and nothing else. Production's also needs **Zone → Single Redirect → Edit** for `zone_domain`. |
 
 "Calling repository" is `ck-hub` for the deploys it starts after every build, and `ck-infra` for the manual
 `deploy-azure.yml` run. A secret in one of them is not visible to the other, so set it in both.
@@ -171,6 +183,56 @@ What the deploy needs, once per environment:
 Without `CLOUDFLARE_ZONE_ID` Terraform makes no records, and you have to create them yourself before the
 deploy. Read the values with `terraform output custom_domain_target` (the CNAME's target) and
 `terraform output custom_domain_verification_id` (the TXT's value).
+
+### Behind Cloudflare
+
+The GitHub environment variable `HUB_BEHIND_CLOUDFLARE=true` (`hub_behind_cloudflare`, [`hub_cloudflare.tf`](../infra/azure/hub_cloudflare.tf))
+proxies the Hub's name through Cloudflare (Free plan: DDoS protection, the free managed WAF, one rate-limit rule) and
+lets only Cloudflare's IPv4 ranges (`cloudflare_ipv4_ranges`) reach the proxy app. The certificate is then a 15-year
+Cloudflare Origin CA certificate, bound to the proxy app: Azure's managed one cannot renew behind a proxy. The deploy
+checks the Hub on its public name, since the Azure address refuses the runner.
+
+The certificate is made **once by hand** per environment and passed in as the environment secrets `HUB_ORIGIN_CERT_PEM`
+and `HUB_ORIGIN_KEY_PEM`, so no Cloudflare token needs SSL and Certificates Edit (on the develop token that permission
+could change the zone's SSL for production too). Without both secrets the variable changes nothing and the plan warns.
+
+1. Cloudflare dashboard → contestkeeper.com → **SSL/TLS → Origin Server → Create Certificate**.
+2. **Generate private key and CSR with Cloudflare**, key type **RSA (2048)**.
+3. Hostnames: remove the defaults (`*.contestkeeper.com`, `contestkeeper.com`) and enter only the environment's Hub
+   name (`hub-dev.contestkeeper.com` for develop, `hub.contestkeeper.com` for production).
+4. Certificate validity **15 years** → **Create**. Key format **PEM**.
+5. Save the Origin Certificate as `origin.pem` and the Private Key as `origin.key` (the key is shown only once).
+6. Set them in the environment of both repositories that deploy (ck-hub and ck-infra), then delete the files:
+
+   ```sh
+   for r in ck-hub ck-infra; do
+     gh secret set HUB_ORIGIN_CERT_PEM -R contest-keeper/$r -e develop < origin.pem
+     gh secret set HUB_ORIGIN_KEY_PEM -R contest-keeper/$r -e develop < origin.key
+   done
+   rm origin.pem origin.key
+   ```
+
+   Production: the same with `hub.contestkeeper.com` and `-e production`.
+
+Callers of `deploy.yml` pass them as `hub_origin_cert_pem: ${{ secrets.HUB_ORIGIN_CERT_PEM }}` and
+`hub_origin_key_pem: ${{ secrets.HUB_ORIGIN_KEY_PEM }}` (ck-hub `develop.yml` and `production.yml` too).
+A new certificate in the secrets (a renewal or a new name) re-binds on the next deploy.
+
+- **Needs** the ck-hub version that reads `CF-Connecting-IP` from Cloudflare's addresses and keeps every wait under
+  Cloudflare's 100 s.
+- **A name one label under the zone** (`hub-dev.contestkeeper.com`, not `hub.dev.contestkeeper.com`): the free
+  Universal SSL certificate covers `*.contestkeeper.com` only.
+- **A new name is deployed once with the variable off**, so Azure can check the DNS-only CNAME and add it. Then set the
+  variable and deploy again.
+- **Turning it off** is a deploy with the variable false: the record goes back to DNS only and Azure's managed
+  certificate is bound again. Do not grey the cloud in the dashboard instead: only Cloudflare trusts the Origin CA certificate.
+- **Zone rules** (`zone.tf`, made by production, which sets `zone_domain` and `cloudflare_hub_hosts`): Full (strict)
+  TLS and no Browser Integrity Check on the Hub names, a skip of the managed WAF and the rate limit for the stick paths,
+  a rate limit of 10 requests in 10 s per address on login and sign-up, and Bot Fight Mode off for the zone (it
+  challenges sticks and cannot be skipped on the Free plan). Until production has applied them, a proxied develop Hub
+  runs on the zone's defaults: check that SSL/TLS is Full or Full (strict) and Bot Fight Mode is off first.
+- **Token**: nothing more for the Hub itself. Production's token needs **Config Rules**, **Zone WAF** and
+  **Bot Management** Edit for the zone rules.
 
 ## Running in an environment that already exists
 
@@ -209,20 +271,19 @@ a few minutes, so do it on develop first.
 
 ## The website's name
 
-The site is plain files in a storage account's static website, which cannot serve HTTPS on a name of your own.
-`public_hostname` in `infra/website/environments/*.tfvars` (develop: `dev.contestkeeper.com`) puts a Cloudflare
-Worker in front of it. When it, `cloudflare_zone_id` and `cloudflare_account_id` are set, the deploy makes, in
-Cloudflare:
+Cloudflare serves the site. `WEBSITE_DOMAIN` (develop: `dev.contestkeeper.com`) is the public name; when it,
+`cloudflare_zone_id` and `cloudflare_account_id` are set, the deploy makes, in Cloudflare:
 
-- a proxied CNAME for the public name (it must be proxied for the Worker to run),
-- a small Worker that fetches the page from the storage's web host and returns it, and
+- a proxied CNAME for the public name (it must be proxied for the Worker route to run; its target does not matter),
+- a Worker with the built site uploaded as static assets, and the security headers for them, and
 - a route that sends the public name to that Worker.
 
-The Worker makes the request itself because storage answers only to its own host name, and rewriting the Host
-header with an origin rule is not available on every Cloudflare plan (the free plan refuses it). The Worker
-checks the storage certificate like any browser. The free Workers plan allows 100,000 requests a day, plenty
-for a development copy of a website. Production works the same way, on `contestkeeper.com`: the website repository's
-`production.yml` deploys it from `main`.
+Requests for files are served by Cloudflare without running the Worker's script, so they are free and do not count
+toward the free plan's 100,000 Worker requests a day. The script runs only for a path with no file: it fetches
+`/downloads/<folder>/latest.json` from the storage account's static website (the Forge pipelines still write it there,
+and the develop site shows that version) and answers anything else with the site's 404 page. Plain HTTP for files is
+redirected by the zone's **Always Use HTTPS** setting (SSL/TLS > Edge Certificates), which must stay on. Production
+works the same way, on `contestkeeper.com`: the website repository's `production.yml` deploys it from `main`.
 
 What the deploy needs, in the calling repository (`ck-website`): the variables `CLOUDFLARE_ZONE_ID`,
 `CLOUDFLARE_ACCOUNT_ID` and `WEBSITE_DOMAIN` (none is secret) and, in the GitHub environment being deployed, the secret
@@ -268,6 +329,7 @@ are not secrets).
 |---|---|
 | `alert_email` | In production the deploy passes the GitHub environment variable `ALERT_EMAIL` and warns in the deploy log ("ALERT_EMAIL not set: production alerts are off") when it is empty, because then there are no alerts. Makes `alerts.tf`: an action group that mails this address, and metric alerts for 5xx answers of the Hub and the proxy, queue dead letters and backlog, Cosmos DB 429 and storage egress (`alert_egress_gb_per_hour`, default 2 GB an hour). There is no restart alert: Azure's `RestartCount` is a lifetime counter. |
 | `mail_dmarc_policy`, `mail_dmarc_report_address` | Publishes `_dmarc.<mail_domain>` with strict alignment and this policy (`none`, `quarantine`, `reject`). Start with `quarantine`. Leave empty on a domain that already has a DMARC record. Clearing it later, once Terraform has made or adopted the record, plans to delete `_dmarc.<mail_domain>` and the domain has no DMARC policy until the setting is restored; to keep the record in Cloudflare without Terraform, remove it from the state first (`terraform state rm`). |
+| `zone_domain` | Production only (`contestkeeper.com`). Makes the records and settings of the whole zone (`zone.tf`): `_dmarc.<zone_domain>` with `p=reject` (the apex sends no mail; its MX is Cloudflare Email Routing), CAA records for DigiCert (the Azure managed Hub certificates) and Cloudflare's CAs, DNSSEC (Cloudflare is the registrar, so it publishes the DS record), and `www` redirecting to the apex. Develop shares the zone and must leave it empty, or the two states overwrite each other. `mail_dmarc_report_address` is used as `rua` here too. The production token then also needs Zone → Single Redirect → Edit. |
 | `recordings_max_age_days` | A storage rule that deletes blobs under `recordings/` after this many days: a backstop for the Hub's own clean-up. Set it above the longest retention an organizer can choose. The `recordings` container is in the downloads storage account, whose blob soft delete keeps every deleted blob, expired recordings included, recoverable for `soft_delete_days` (14 by default, 1 in develop) before it is gone for good. |
 | `soft_delete_days` | How long a deleted or replaced blob, and a deleted container, in the downloads account can be restored. Default 14; `develop.tfvars` sets 1 so replaced images and installers stop costing money after a day. Production does not set it. A change applies to later deletions only: blobs already soft-deleted keep the expiry they were given. |
 | `log_daily_quota_gb` | Daily cap of the log workspace; applies only when the Hub makes its own workspace (`shared_environment_name` empty), not in a shared environment. Past it Azure drops logs for the rest of the day, Key Vault audit events included. |
@@ -311,15 +373,31 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **Public endpoints, Entra-only keys.** Key Vault, Cosmos DB, both storage accounts and Service Bus answer on public
   addresses: Container Apps on the Consumption plan have no stable outgoing address to allow-list, and Service Bus
   Basic has no network rules. What guards them is that account keys are off (Cosmos, storage, Service Bus) or kept
-  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Storage Blob Data Contributor and Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
+  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
   mail service is the exception; it lives in a Container App secret and in the state.
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.
 - **Updating the Hub** is running the workflow with a new version. Rolling back is running it with the old one.
+- **A deploy that timed out** (45 minutes for the Hub, 30 for the website) can leave the Terraform state blob leased,
+  and the next run then fails on the lock. Run `terraform force-unlock <lock id>` in that environment's `infra/` folder
+  (the id is in the error), or break the lease: `az storage blob lease break --account-name <state account>
+  --container-name tfstate-<environment> --blob-name <key> --auth-mode login`.
 - **Destroying.** The Cosmos DB account has `prevent_destroy`, so `terraform destroy` stops at it. To delete the
   data on purpose, remove that `lifecycle` block in `infra/azure/cosmos.tf` and apply, then destroy: this removes everything, including the data. If `outage_queue` is on, the Service Bus namespace in
   `infra/azure/queue.tf` has the same `prevent_destroy`: remove its `lifecycle` block too, which also deletes the
   messages waiting in the queue. The Key Vault (`azurerm_key_vault.this`) and the downloads storage account
   (`azurerm_storage_account.downloads`), both in `infra/azure/main.tf`, have `prevent_destroy` too: remove their
   `lifecycle` blocks as well, which deletes the secrets and the recordings kept there. Keep all of these safeguards
-  for ordinary deployments. If you added Azure locks on the data (`az lock create`), delete them first (`az lock delete`), or the destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.
+  for ordinary deployments. In production, `bootstrap.sh` also puts a `keep-data` lock (CanNotDelete) on the Cosmos
+  account, the Key Vault, the Service Bus namespace and the downloads storage account; delete those first, or the
+  destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.
+- **The `keep-data` locks (production).** Terraform cannot make them (the deploy identity is a Contributor), so
+  `bootstrap.sh production` does, as Owner, for the ones that exist: run it again after the first deploy. An ordinary
+  deploy (a new image) only updates these resources and is not affected. A lock also blocks deleting anything under
+  the locked resource, so these applies fail with `ScopeLocked` until the lock is off: turning contest mode off (it
+  deletes the job's Cosmos role), removing the Codeforces keys (the Hub's roles on those secrets), turning
+  `outage_queue` or `audit_logs` off, or removing a container or a diagnostic setting. Then:
+  `az lock delete --name keep-data --resource <resource id>`, deploy, and run `bootstrap.sh production` again (or
+  `az lock create --name keep-data --lock-type CanNotDelete --resource <resource id>`). Data inside the account
+  (blobs, documents, messages, secrets) is not protected by a lock: soft delete, continuous backup and purge
+  protection cover that.

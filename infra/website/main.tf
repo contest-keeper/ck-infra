@@ -1,5 +1,6 @@
-# The site is plain files, so it is served from a storage account's static website endpoint. Azure Static
-# Web Apps is not used because its regions are not allowed on the subscription this runs in.
+# The site is served by Cloudflare as Worker static assets (below). The storage account stays for one file: the Forge
+# pipelines write downloads/forge/latest.json to its $web container (publish-download.yml here, ck-forge release.yml),
+# and the develop site shows that version. It can go once that file is published somewhere else.
 
 resource "random_string" "suffix" {
   length  = 5
@@ -52,12 +53,25 @@ resource "azurerm_storage_account_static_website" "site" {
 
 locals {
   proxy_site = var.public_hostname != "" && var.cloudflare_zone_id != "" && var.cloudflare_account_id != ""
+
+  # Set on every answer of the site. The pages carry their own CSP in a meta tag (ck-website owns it, as it knows the
+  # page's scripts); frame-ancestors cannot be set in a meta tag, so the header adds only that.
+  security_headers = {
+    # Browsers then never ask for this name over plain HTTP again.
+    "Strict-Transport-Security" = "max-age=31536000"
+    "X-Content-Type-Options"    = "nosniff"
+    "X-Frame-Options"           = "DENY"
+    "Referrer-Policy"           = "strict-origin-when-cross-origin"
+    "Permissions-Policy"        = "camera=(), microphone=(), geolocation=()"
+    "Content-Security-Policy"   = "frame-ancestors 'none'"
+  }
 }
 
-# Cloudflare's proxy answers on the public name, and a small Worker fetches the page from the storage endpoint.
-# Storage only answers to its own host name, and rewriting the Host header with a rule is not allowed on every
-# Cloudflare plan, so the Worker makes the request itself. It checks the storage certificate like any browser.
-# The record must be proxied for the Worker to run; where it points does not matter.
+# Cloudflare's proxy answers on the public name. The built site is uploaded to the Worker as static assets, which
+# Cloudflare serves itself: those requests are free and do not count toward the Workers Free 100,000 a day. The script
+# only runs for a path with no file: /downloads/*/latest.json, which the Forge pipelines still write to the storage
+# account's $web, is fetched from there, and anything else gets the 404 page.
+# The record must be proxied for the route to run; where it points does not matter.
 resource "cloudflare_dns_record" "site" {
   count   = local.proxy_site ? 1 : 0
   zone_id = var.cloudflare_zone_id
@@ -70,32 +84,49 @@ resource "cloudflare_dns_record" "site" {
 }
 
 resource "cloudflare_workers_script" "site" {
-  count       = local.proxy_site ? 1 : 0
-  account_id  = var.cloudflare_account_id
-  script_name = "ck-website-${var.name}"
-  main_module = "worker.js"
-  content     = <<-EOT
-    // Serves the website from its storage endpoint under the public name. Made by Terraform.
+  count              = local.proxy_site ? 1 : 0
+  account_id         = var.cloudflare_account_id
+  script_name        = "ck-website-${var.name}"
+  main_module        = "worker.js"
+  compatibility_date = "2026-12-01"
+  assets = {
+    directory = var.site_directory
+    config = {
+      # _headers format. Hashed build files never change, so browsers keep them for a year.
+      headers            = "/*\n${join("", [for k, v in local.security_headers : "  ${k}: ${v}\n"])}/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n"
+      html_handling      = "auto-trailing-slash"
+      not_found_handling = "404-page"
+    }
+  }
+  bindings = [{ type = "assets", name = "ASSETS" }]
+  # A configured value that changes with the files: without it a deploy that changes only files fails with "inconsistent
+  # result after apply" on etag (cloudflare/terraform-provider-cloudflare#7532). 64 hex characters, under the 100 allowed.
+  annotations = {
+    workers_tag = sha256(join("", [for f in sort(fileset(var.site_directory, "**")) : "${f}${filesha256("${var.site_directory}/${f}")}"]))
+  }
+  content = <<-EOT
+    // Runs only for paths with no static file. Made by Terraform.
+    const HEADERS = ${jsonencode(local.security_headers)};
     export default {
-      async fetch(request) {
+      async fetch(request, env) {
         const url = new URL(request.url);
-        // Over plain HTTP anyone on the path could swap the download links.
+        // Over plain HTTP anyone on the path could swap the version the download buttons show. Files are redirected by
+        // the zone's Always Use HTTPS, which runs before any Worker.
         if (url.protocol === "http:") {
           url.protocol = "https:";
           return Response.redirect(url.toString(), 301);
         }
-        url.hostname = "${azurerm_storage_account.site.primary_web_host}";
-        url.port = "";
-        const answer = await fetch(new Request(url, request));
+        let answer;
+        if (/^\/downloads\/[a-z0-9-]+\/latest\.json$/.test(url.pathname)) {
+          url.hostname = "${azurerm_storage_account.site.primary_web_host}";
+          url.port = "";
+          answer = await fetch(new Request(url, request));
+        } else {
+          answer = await env.ASSETS.fetch(request);
+        }
+        // _headers only reaches files served without the script, so its answers get the same headers here.
         const response = new Response(answer.body, answer);
-        // Browsers then never ask for this name over plain HTTP again.
-        response.headers.set("Strict-Transport-Security", "max-age=31536000");
-        // The storage endpoint cannot set headers, so this is the only place that can. No CSP here: the page's
-        // own scripts and styles belong to ck-website, and a policy made without them would break the site.
-        response.headers.set("X-Content-Type-Options", "nosniff");
-        response.headers.set("X-Frame-Options", "DENY");
-        response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-        response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+        for (const [name, value] of Object.entries(HEADERS)) response.headers.set(name, value);
         return response;
       },
     };

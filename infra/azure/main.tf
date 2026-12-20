@@ -217,8 +217,8 @@ resource "time_sleep" "hub_roles" {
     secret_roles = join(",", concat(
       azurerm_role_assignment.hub_config_signing_key[*].id,
       azurerm_role_assignment.hub_ingress_secret[*].id,
-      azurerm_role_assignment.hub_contest_mode_token[*].id,
       azurerm_role_assignment.hub_mail_key[*].id,
+      values(azurerm_role_assignment.hub_codeforces)[*].id,
       [azurerm_role_assignment.hub_secret_key.id],
     ))
   }
@@ -280,18 +280,63 @@ resource "azurerm_monitor_diagnostic_setting" "key_vault" {
   }
 }
 
+# Azure Advisor: "log-analytics" sends logs through the retiring HTTP Data Collector API. "azure-monitor" sends them
+# through the diagnostic setting below into the same workspace at the same price (tables ContainerAppConsoleLogs and
+# ContainerAppSystemLogs instead of the *_CL ones; nothing in the repositories queries those).
 resource "azurerm_container_app_environment" "this" {
-  count                      = local.own_environment ? 1 : 0
-  name                       = "cae-${local.base}"
-  resource_group_name        = data.azurerm_resource_group.this.name
-  location                   = data.azurerm_resource_group.this.location
-  logs_destination           = "log-analytics"
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.this[0].id
-  tags                       = var.tags
+  count               = local.own_environment ? 1 : 0
+  name                = "cae-${local.base}"
+  resource_group_name = data.azurerm_resource_group.this.name
+  location            = data.azurerm_resource_group.this.location
+  logs_destination    = "azure-monitor"
+  tags                = var.tags
 
   workload_profile {
     name                  = "Consumption"
     workload_profile_type = "Consumption"
+  }
+}
+
+# Without it the environment's logs are only streamed, never kept.
+resource "azurerm_monitor_diagnostic_setting" "environment" {
+  count                      = local.own_environment ? 1 : 0
+  name                       = "app-logs"
+  target_resource_id         = azurerm_container_app_environment.this[0].id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this[0].id
+
+  enabled_log {
+    category = "ContainerAppConsoleLogs"
+  }
+  enabled_log {
+    category = "ContainerAppSystemLogs"
+  }
+}
+
+# Who changed or deleted data, into the same workspace (audit_logs, production only). Only the cheap categories: writes
+# and deletes, never reads, which at a heartbeat every 20 s would fill the daily log cap the Hub's own logs share.
+locals {
+  audit_log_targets = local.own_environment && var.audit_logs ? merge(
+    {
+      cosmos  = { id = azurerm_cosmosdb_account.this.id, categories = ["ControlPlaneRequests"] }
+      storage = { id = "${azurerm_storage_account.downloads.id}/blobServices/default", categories = ["StorageWrite", "StorageDelete"] }
+    },
+    var.outage_queue ? { service_bus = { id = azurerm_servicebus_namespace.this[0].id, categories = ["OperationalLogs"] } } : {},
+    local.mail ? { mail = { id = azurerm_communication_service.mail[0].id, categories = ["EmailSendMailOperational"] } } : {},
+  ) : {}
+}
+
+resource "azurerm_monitor_diagnostic_setting" "audit" {
+  for_each                   = local.audit_log_targets
+  name                       = "audit-logs"
+  target_resource_id         = each.value.id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this[0].id
+
+  dynamic "enabled_log" {
+    for_each = each.value.categories
+
+    content {
+      category = enabled_log.value
+    }
   }
 }
 
@@ -336,23 +381,23 @@ resource "azurerm_container_app" "hub" {
     identity            = azurerm_user_assigned_identity.hub.id
   }
 
+  # Optional Codeforces API credentials (secrets.tf); without them the Hub reads public rounds only.
+  dynamic "secret" {
+    for_each = azurerm_key_vault_secret.codeforces
+
+    content {
+      name                = secret.key
+      key_vault_secret_id = secret.value.versionless_id
+      identity            = azurerm_user_assigned_identity.hub.id
+    }
+  }
+
   dynamic "secret" {
     for_each = local.mail ? [1] : []
 
     content {
       name                = "mail-key"
       key_vault_secret_id = azurerm_key_vault_secret.mail_key[0].versionless_id
-      identity            = azurerm_user_assigned_identity.hub.id
-    }
-  }
-
-  # What the contest-mode job reads /api/v1/contest-mode with (contest_mode.tf).
-  dynamic "secret" {
-    for_each = local.contest_mode ? [1] : []
-
-    content {
-      name                = "contest-mode-token"
-      key_vault_secret_id = azurerm_key_vault_secret.contest_mode_token[0].versionless_id
       identity            = azurerm_user_assigned_identity.hub.id
     }
   }
@@ -493,20 +538,20 @@ resource "azurerm_container_app" "hub" {
       }
 
       dynamic "env" {
-        for_each = local.contest_mode ? [1] : []
-
-        content {
-          name        = "CK_CONTEST_MODE_TOKEN"
-          secret_name = "contest-mode-token"
-        }
-      }
-
-      dynamic "env" {
         for_each = var.config_signing_key != "" ? [1] : []
 
         content {
           name        = "CK_CONFIG_SIGNING_KEY"
           secret_name = "config-signing-key"
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.codeforces ? { CK_CODEFORCES_KEY = "codeforces-key", CK_CODEFORCES_SECRET = "codeforces-secret" } : {}
+
+        content {
+          name        = env.key
+          secret_name = env.value
         }
       }
 
@@ -552,8 +597,9 @@ locals {
   front = var.ingress_serves_domain ? azurerm_container_app.ingress[0] : azurerm_container_app.hub
 }
 
-# The records Azure looks for before it adds the name. Both stay "DNS only": a proxied record hides them
-# from Azure's check.
+# The records Azure looks for before it adds the name. "DNS only" unless the Hub is behind Cloudflare
+# (hub_cloudflare.tf): a proxied record hides the CNAME from Azure's managed certificate check, so that mode uses its
+# own certificate. A new name must first be deployed with hub_behind_cloudflare off, so Azure can add it.
 resource "cloudflare_dns_record" "hub_cname" {
   count   = local.manage_dns ? 1 : 0
   zone_id = var.cloudflare_zone_id
@@ -561,7 +607,7 @@ resource "cloudflare_dns_record" "hub_cname" {
   type    = "CNAME"
   content = local.front.ingress[0].fqdn
   ttl     = 1
-  proxied = false
+  proxied = local.hub_cf
   comment = "Keeper Hub (${var.name}), made by Terraform"
 }
 
@@ -600,12 +646,14 @@ resource "azurerm_container_app_custom_domain" "hub" {
 }
 
 # Adding the name does not make its certificate: the hostname stays unbound ("Disabled") and HTTPS fails.
-# Azure makes the free managed certificate and attaches it with this command. It waits until the certificate
-# is issued, which can take a while. It runs again only when the hostname or the app is made again, never on
-# an ordinary deploy, and it is safe to repeat. The deploy has signed in with az already.
+# Azure makes the free managed certificate and attaches it with this command, or, behind Cloudflare, attaches the
+# Origin CA certificate (hub_cloudflare.tf). It waits until the certificate is issued, which can take a while. It
+# runs again only when the hostname, the app or the certificate changes, never on an ordinary deploy, and it is
+# safe to repeat. The deploy has signed in with az already.
 resource "terraform_data" "hub_certificate" {
-  count            = var.custom_domain != "" ? 1 : 0
-  triggers_replace = [azurerm_container_app_custom_domain.hub[0].id, local.front.id]
+  count = var.custom_domain != "" ? 1 : 0
+  # The certificate joins the list only behind Cloudflare, so turning this on or off re-binds, and an ordinary deploy does not.
+  triggers_replace = concat([azurerm_container_app_custom_domain.hub[0].id, local.front.id], azurerm_container_app_environment_certificate.hub_origin[*].id)
 
   provisioner "local-exec" {
     command = join(" ", [
@@ -614,7 +662,7 @@ resource "terraform_data" "hub_certificate" {
       "--name ${local.front.name}",
       "--hostname ${var.custom_domain}",
       "--environment ${local.own_environment ? azurerm_container_app_environment.this[0].id : data.azurerm_container_app_environment.shared[0].id}",
-      "--validation-method CNAME",
+      local.hub_cf ? "--certificate ${azurerm_container_app_environment_certificate.hub_origin[0].id}" : "--validation-method CNAME",
     ])
   }
 }

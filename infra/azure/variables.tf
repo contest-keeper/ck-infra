@@ -156,14 +156,34 @@ variable "config_signing_key" {
   sensitive   = true
 }
 
+variable "codeforces_key" {
+  description = "Codeforces API key (the Hub's CK_CODEFORCES_KEY), so the Hub can read private gym and group rounds. Optional: with codeforces_secret empty the Hub reads public rounds only, as before. Keep it in the GitHub secret CK_CODEFORCES_KEY and never in git. It is written to the Key Vault with a write-only value, so the state never holds it (secrets.tf). Set both or neither."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "codeforces_secret" {
+  description = "Codeforces API secret that goes with codeforces_key (the Hub's CK_CODEFORCES_SECRET). GitHub secret CK_CODEFORCES_SECRET."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  # The Hub refuses to start with only one of the two, so stop the plan instead of a broken revision.
+  validation {
+    condition     = (var.codeforces_key == "") == (var.codeforces_secret == "")
+    error_message = "Set both codeforces_key and codeforces_secret, or neither."
+  }
+}
+
 variable "custom_domain" {
-  description = "A hostname the Hub also answers on, for example hub.dev.contestkeeper.com. Azure makes and renews its certificate. The DNS records in docs/azure.md must exist before this is applied. Leave empty to use only Azure's own address."
+  description = "A hostname the Hub also answers on, for example hub-dev.contestkeeper.com (one label under the zone, so Cloudflare's free certificate covers it when proxied). Azure makes and renews its certificate. The DNS records in docs/azure.md must exist before this is applied. Leave empty to use only Azure's own address."
   type        = string
   default     = ""
 
   validation {
     condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_domain))
-    error_message = "Use a lowercase hostname with at least three labels, such as hub.dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: adopt-dns.tf would take over its records."
+    error_message = "Use a lowercase hostname with at least three labels, such as hub-dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: its record is the website's."
   }
 }
 
@@ -202,7 +222,7 @@ variable "mail_domain" {
 
   validation {
     condition     = var.mail_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.mail_domain))
-    error_message = "Use a lowercase subdomain with at least three labels, such as mail.dev.contestkeeper.com. The root domain keeps the SPF record of the mail forwarding, and adopt-dns.tf would take it over."
+    error_message = "Use a lowercase subdomain with at least three labels, such as mail.dev.contestkeeper.com. The root domain keeps the SPF record of the mail forwarding."
   }
 
   validation {
@@ -222,8 +242,88 @@ variable "mail_dmarc_policy" {
   }
 }
 
+variable "hub_behind_cloudflare" {
+  description = "Proxies the Hub's name through Cloudflare with an Origin CA certificate and lets only Cloudflare reach the proxy app (hub_cloudflare.tf). Needs custom_domain, cloudflare_zone_id, the proxy (outage_queue, ingress_serves_domain) and hub_origin_cert_pem / hub_origin_key_pem. A new name must be deployed once with this off first."
+  type        = bool
+  default     = false
+}
+
+# Source: https://www.cloudflare.com/ips-v4 (2026-12-20). Container Apps ingress is IPv4 only, so Cloudflare reaches it
+# over IPv4 and the IPv6 list (https://www.cloudflare.com/ips-v6) is not needed. Check the list when Cloudflare announces
+# a change: a missing range turns away the visitors that data centre serves.
+variable "cloudflare_ipv4_ranges" {
+  description = "Cloudflare's published IPv4 ranges: the only addresses allowed to reach the proxy app when hub_behind_cloudflare is on."
+  type        = list(string)
+  default = [
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22",
+  ]
+
+  validation {
+    # An empty list would add no restriction at all: the proxy would accept anyone.
+    condition     = length(var.cloudflare_ipv4_ranges) > 0 && alltrue([for r in var.cloudflare_ipv4_ranges : can(cidrhost(r, 0)) && !strcontains(r, ":")])
+    error_message = "Give at least one IPv4 range in CIDR form, such as 173.245.48.0/20."
+  }
+}
+
+# The Origin CA certificate of custom_domain and its key, made once by hand in the Cloudflare dashboard (docs/azure.md).
+variable "hub_origin_cert_pem" {
+  description = "The Cloudflare Origin CA certificate of custom_domain, PEM. Used only with hub_behind_cloudflare. From the environment secret HUB_ORIGIN_CERT_PEM."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "hub_origin_key_pem" {
+  description = "The private key of hub_origin_cert_pem, PEM, unencrypted. From the environment secret HUB_ORIGIN_KEY_PEM."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "cloudflare_hub_hosts" {
+  description = "The Hub names of every environment that may sit behind Cloudflare. Used only with zone_domain (production), which owns the zone's rules for them: Full (strict) TLS, no browser check, no managed WAF or rate limit on stick paths."
+  type        = list(string)
+  default     = []
+}
+
+variable "cloudflare_website_hosts" {
+  description = "The website names of every environment (for example contestkeeper.com and dev.contestkeeper.com). Used only with zone_domain (production), which owns the zone's redirect rules: plain HTTP to these names is redirected to HTTPS."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for h in var.cloudflare_website_hosts : can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", h))])
+    error_message = "Use lowercase hostnames such as dev.contestkeeper.com."
+  }
+}
+
+variable "zone_domain" {
+  description = "The Cloudflare zone's own domain, for example contestkeeper.com. Set in one environment only (production): it then owns the records and settings of the whole zone (zone.tf). Empty in every other environment, which share the zone."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.zone_domain == "" || can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.[a-z]{2,}$", var.zone_domain))
+    error_message = "Use the registered domain itself, such as contestkeeper.com."
+  }
+}
+
 variable "mail_dmarc_report_address" {
-  description = "A mailbox that receives the aggregate DMARC reports (rua). Empty asks for none. Used only with mail_dmarc_policy."
+  description = "A mailbox that receives the aggregate DMARC reports (rua), for the mail_domain record and, where zone_domain is set, the apex one. Cloudflare DMARC Management gives one for free. Empty asks for none."
   type        = string
   default     = ""
 
@@ -305,6 +405,12 @@ variable "log_daily_quota_gb" {
   default     = -1
 }
 
+variable "audit_logs" {
+  description = "Sends who wrote or deleted data in Cosmos DB, the downloads storage, Service Bus and mail to the log workspace. Off saves the ingestion (develop); production turns it on."
+  type        = bool
+  default     = false
+}
+
 variable "monthly_budget" {
   description = "A monthly cost budget for this environment's resource group, in the billing currency. Above 0 makes a budget that mails the owners and contributors of the group at 80 percent (forecast) and 100 percent. 0 makes none."
   type        = number
@@ -356,7 +462,7 @@ variable "cosmos_autoscale_max_throughput" {
 }
 
 variable "contest_mode_enabled" {
-  description = "Run a job that makes the Hub bigger around contests and normal size otherwise (contest_mode.tf). Develop only for now."
+  description = "Run a job that makes the Hub bigger around contests and normal size otherwise (contest_mode.tf)."
   type        = bool
   default     = false
 }
@@ -406,13 +512,7 @@ variable "contest_grace_minutes" {
 }
 
 variable "contest_poll_cron" {
-  description = "How often the contest-mode job asks the Hub. Every request wakes a Hub that sleeps (min_replicas 0), so a short interval keeps it awake and costs money."
+  description = "How often the contest-mode job runs. It reads the database and the judges, not the Hub, so it does not wake a Hub that sleeps; each run costs a few seconds of a small container."
   type        = string
   default     = "*/5 * * * *"
-}
-
-variable "contest_scaler_image" {
-  description = "The image of the contest-mode job: any image with bash, curl and the Azure CLI."
-  type        = string
-  default     = "mcr.microsoft.com/azure-cli:2.67.0"
 }

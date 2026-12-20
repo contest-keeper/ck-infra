@@ -11,6 +11,7 @@ permissions:
 jobs:
   branch-policy:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       # Inspect trusted event metadata only; never check out or run PR code here.
       - name: Validate promotion source

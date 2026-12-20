@@ -97,6 +97,18 @@ resource "azurerm_container_app" "ingress" {
     transport                  = "auto"
     allow_insecure_connections = false
 
+    # Behind Cloudflare only Cloudflare may connect: anyone else could skip the WAF and the rate limit through the
+    # Azure address, and send a forged CF-Connecting-IP.
+    dynamic "ip_security_restriction" {
+      for_each = local.hub_cf ? var.cloudflare_ipv4_ranges : []
+
+      content {
+        name             = "cloudflare-${replace(replace(ip_security_restriction.value, ".", "-"), "/", "-")}"
+        action           = "Allow"
+        ip_address_range = ip_security_restriction.value
+      }
+    }
+
     traffic_weight {
       latest_revision = true
       percentage      = 100

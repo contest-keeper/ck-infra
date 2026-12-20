@@ -22,7 +22,7 @@ variable "tags" {
 }
 
 variable "public_hostname" {
-  description = "The name the site answers on, for example dev.contestkeeper.com. It is served through a Cloudflare Worker, which gives it HTTPS: a storage static website cannot do HTTPS on its own name. Needs cloudflare_zone_id and cloudflare_account_id. Leave empty to use only the storage address."
+  description = "The name the site answers on, for example dev.contestkeeper.com. The site is served there by a Cloudflare Worker with static assets. Needs cloudflare_zone_id and cloudflare_account_id. Empty: no Worker, so no site (only the storage account)."
   type        = string
   default     = ""
 
@@ -81,5 +81,16 @@ variable "region_code" {
   validation {
     condition     = can(regex("^[a-z]{0,4}$", var.region_code))
     error_message = "Use up to 4 lowercase letters."
+  }
+}
+
+variable "site_directory" {
+  description = "The built site (ck-website site/dist), uploaded to the Worker as static assets."
+  type        = string
+
+  # Without it the Worker would be deployed with no pages, and the live site would go blank.
+  validation {
+    condition     = fileexists("${var.site_directory}/index.html")
+    error_message = "site_directory must hold the built site, with index.html at its top."
   }
 }
