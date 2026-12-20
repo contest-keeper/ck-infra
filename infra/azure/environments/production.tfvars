@@ -40,7 +40,8 @@ legal_url = "https://contestkeeper.com/legal"
 zone_domain = "contestkeeper.com"
 # The Hub names of both environments, for the zone's Cloudflare rules (zone.tf). They act only once a name is proxied
 # (the GitHub environment variable HUB_BEHIND_CLOUDFLARE).
-cloudflare_hub_hosts = ["hub.contestkeeper.com", "hub-dev.contestkeeper.com"]
+cloudflare_website_hosts = ["contestkeeper.com", "dev.contestkeeper.com"]
+cloudflare_hub_hosts     = ["hub.contestkeeper.com", "hub-dev.contestkeeper.com"]
 # Receivers quarantine mail forged from noreply@<MAIL_DOMAIN>.
 mail_dmarc_policy = "quarantine"
 # The Hub's database scales up to 4000 RU/s instead of refusing requests (429) past the free 1000 (owner, 2026-12-11).

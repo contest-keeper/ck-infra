@@ -299,6 +299,17 @@ variable "cloudflare_hub_hosts" {
   default     = []
 }
 
+variable "cloudflare_website_hosts" {
+  description = "The website names of every environment (for example contestkeeper.com and dev.contestkeeper.com). Used only with zone_domain (production), which owns the zone's redirect rules: plain HTTP to these names is redirected to HTTPS."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for h in var.cloudflare_website_hosts : can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", h))])
+    error_message = "Use lowercase hostnames such as dev.contestkeeper.com."
+  }
+}
+
 variable "zone_domain" {
   description = "The Cloudflare zone's own domain, for example contestkeeper.com. Set in one environment only (production): it then owns the records and settings of the whole zone (zone.tf). Empty in every other environment, which share the zone."
   type        = string

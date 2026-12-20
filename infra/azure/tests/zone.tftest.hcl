@@ -54,3 +54,32 @@ run "production_owns_the_zone" {
     error_message = "CAA must allow DigiCert (Azure) and Let's Encrypt, Google Trust Services and SSL.com (Cloudflare Universal SSL)."
   }
 }
+
+# http://dev.contestkeeper.com/ answered 200 from the cache although Always Use HTTPS was on: the redirect rule must
+# name every website host, keep path and query, and sit next to (not replace) the www rule.
+run "website_http_is_redirected_to_https" {
+  command = plan
+  variables {
+    zone_domain              = "example.org"
+    cloudflare_website_hosts = ["example.org", "dev.example.org"]
+  }
+  assert {
+    condition     = length(cloudflare_ruleset.redirects[0].rules) == 2 && cloudflare_ruleset.redirects[0].rules[0].description == "www to the apex"
+    error_message = "The www rule stays and the https rule is added."
+  }
+  assert {
+    condition     = cloudflare_ruleset.redirects[0].rules[1].expression == "(not ssl and http.host in {\"example.org\" \"dev.example.org\"})" && cloudflare_ruleset.redirects[0].rules[1].action_parameters.from_value.status_code == 301 && cloudflare_ruleset.redirects[0].rules[1].action_parameters.from_value.preserve_query_string
+    error_message = "Plain HTTP to every website host gets a 301 to HTTPS with the query kept."
+  }
+}
+
+run "no_website_hosts_no_https_rule" {
+  command = plan
+  variables {
+    zone_domain = "example.org"
+  }
+  assert {
+    condition     = length(cloudflare_ruleset.redirects[0].rules) == 1
+    error_message = "Without website hosts only the www rule exists."
+  }
+}

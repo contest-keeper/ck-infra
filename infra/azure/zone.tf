@@ -74,7 +74,7 @@ resource "cloudflare_ruleset" "redirects" {
   kind    = "zone"
   phase   = "http_request_dynamic_redirect"
 
-  rules = [{
+  rules = concat([{
     description = "www to the apex"
     expression  = "(http.host eq \"www.${var.zone_domain}\")"
     action      = "redirect"
@@ -87,7 +87,23 @@ resource "cloudflare_ruleset" "redirects" {
         }
       }
     }
-  }]
+    }],
+    # Always Use HTTPS does not reach every answer of the Workers static assets site: http://dev.contestkeeper.com/ was
+    # served from the cache with a 200. A redirect rule runs before the cache and the Worker, and costs no Worker request.
+    length(var.cloudflare_website_hosts) == 0 ? [] : [{
+      description = "Website: http to https"
+      expression  = "(not ssl and http.host in {${join(" ", [for h in var.cloudflare_website_hosts : "\"${h}\""])}})"
+      action      = "redirect"
+      action_parameters = {
+        from_value = {
+          status_code           = 301
+          preserve_query_string = true
+          target_url = {
+            expression = "concat(\"https://\", http.host, http.request.uri.path)"
+          }
+        }
+      }
+  }])
 }
 
 # ---------------------------------------------------------------- the Hub names behind Cloudflare (hub_cloudflare.tf)
