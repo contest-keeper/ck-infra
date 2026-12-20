@@ -14,7 +14,7 @@ What each one contains:
 | Container App + environment | Runs the Hub image. Azure gives it an `https://....azurecontainerapps.io` address with its own certificate. One copy at most: the Hub counts login lockouts in memory. |
 | Azure Cosmos DB account (free tier: 1000 RU/s and 25 GB, one per subscription) | The Hub's data, in the `ckhub` database and `hub` container ([`cosmos.tf`](../infra/azure/cosmos.tf)). Develop and production scale automatically up to 4000 RU/s (`cosmos_autoscale_max_throughput`); an environment without that value keeps a manual 1000 RU/s. Account keys are off: only the Hub's identity signs in, with the role Cosmos DB Built-in Data Contributor. |
 | Key Vault | Holds the Forge update signing key (ck-forge writes it with the deploy identity) and the secrets of the Hub and the proxy: the settings signing key, the proxy's secret and the mail key ([`secrets.tf`](../infra/azure/secrets.tf)). Terraform writes those with write-only values, so its state never holds them. The Hub has no role on the vault: it may read only its own three secrets, use the key `org-data-kek` (wrap and unwrap only; it wraps the organisations' data keys and the stick secrets), and the proxy may read only its own one secret. The deploy identity holds Key Vault Crypto Officer on the vault to make that key, so `bootstrap.sh` must be run again before the deploy that adds it. The Container App reaches the storage account through its own managed identity (`id-...`), which has only: Storage Blob Delegator on the storage account, Storage Blob Data Reader on the `downloads` container and Storage Blob Data Contributor on the `recordings` container. |
-| Log Analytics workspace | The Hub's logs (30 days). |
+| Log Analytics workspace | The Hub's logs (30 days, the shortest Azure keeps), sent by a diagnostic setting on the Container Apps environment. In production (`audit_logs`) also who wrote or deleted data: Cosmos DB control-plane requests, blob writes and deletes, Service Bus operations and mail sent; never reads. |
 
 Rough cost: Cosmos DB is free within 1000 RU/s and 25 GB (only one account per subscription gets the free tier).
 Autoscale bills each hour above 1000 RU/s at 1.5 times the manual price: nothing when idle, about 260 USD for a whole
@@ -326,4 +326,16 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
   messages waiting in the queue. The Key Vault (`azurerm_key_vault.this`) and the downloads storage account
   (`azurerm_storage_account.downloads`), both in `infra/azure/main.tf`, have `prevent_destroy` too: remove their
   `lifecycle` blocks as well, which deletes the secrets and the recordings kept there. Keep all of these safeguards
-  for ordinary deployments. If you added Azure locks on the data (`az lock create`), delete them first (`az lock delete`), or the destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.
+  for ordinary deployments. In production, `bootstrap.sh` also puts a `keep-data` lock (CanNotDelete) on the Cosmos
+  account, the Key Vault, the Service Bus namespace and the downloads storage account; delete those first, or the
+  destroy stays blocked. The Key Vault has purge protection, so its name stays reserved for 30 days.
+- **The `keep-data` locks (production).** Terraform cannot make them (the deploy identity is a Contributor), so
+  `bootstrap.sh production` does, as Owner, for the ones that exist: run it again after the first deploy. An ordinary
+  deploy (a new image) only updates these resources and is not affected. A lock also blocks deleting anything under
+  the locked resource, so these applies fail with `ScopeLocked` until the lock is off: turning contest mode off (it
+  deletes the job's Cosmos role), removing the Codeforces keys (the Hub's roles on those secrets), turning
+  `outage_queue` or `audit_logs` off, or removing a container or a diagnostic setting. Then:
+  `az lock delete --name keep-data --resource <resource id>`, deploy, and run `bootstrap.sh production` again (or
+  `az lock create --name keep-data --lock-type CanNotDelete --resource <resource id>`). Data inside the account
+  (blobs, documents, messages, secrets) is not protected by a lock: soft delete, continuous backup and purge
+  protection cover that.

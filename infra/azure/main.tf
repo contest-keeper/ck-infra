@@ -280,18 +280,63 @@ resource "azurerm_monitor_diagnostic_setting" "key_vault" {
   }
 }
 
+# Azure Advisor: "log-analytics" sends logs through the retiring HTTP Data Collector API. "azure-monitor" sends them
+# through the diagnostic setting below into the same workspace at the same price (tables ContainerAppConsoleLogs and
+# ContainerAppSystemLogs instead of the *_CL ones; nothing in the repositories queries those).
 resource "azurerm_container_app_environment" "this" {
-  count                      = local.own_environment ? 1 : 0
-  name                       = "cae-${local.base}"
-  resource_group_name        = data.azurerm_resource_group.this.name
-  location                   = data.azurerm_resource_group.this.location
-  logs_destination           = "log-analytics"
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.this[0].id
-  tags                       = var.tags
+  count               = local.own_environment ? 1 : 0
+  name                = "cae-${local.base}"
+  resource_group_name = data.azurerm_resource_group.this.name
+  location            = data.azurerm_resource_group.this.location
+  logs_destination    = "azure-monitor"
+  tags                = var.tags
 
   workload_profile {
     name                  = "Consumption"
     workload_profile_type = "Consumption"
+  }
+}
+
+# Without it the environment's logs are only streamed, never kept.
+resource "azurerm_monitor_diagnostic_setting" "environment" {
+  count                      = local.own_environment ? 1 : 0
+  name                       = "app-logs"
+  target_resource_id         = azurerm_container_app_environment.this[0].id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this[0].id
+
+  enabled_log {
+    category = "ContainerAppConsoleLogs"
+  }
+  enabled_log {
+    category = "ContainerAppSystemLogs"
+  }
+}
+
+# Who changed or deleted data, into the same workspace (audit_logs, production only). Only the cheap categories: writes
+# and deletes, never reads, which at a heartbeat every 20 s would fill the daily log cap the Hub's own logs share.
+locals {
+  audit_log_targets = local.own_environment && var.audit_logs ? merge(
+    {
+      cosmos  = { id = azurerm_cosmosdb_account.this.id, categories = ["ControlPlaneRequests"] }
+      storage = { id = "${azurerm_storage_account.downloads.id}/blobServices/default", categories = ["StorageWrite", "StorageDelete"] }
+    },
+    var.outage_queue ? { service_bus = { id = azurerm_servicebus_namespace.this[0].id, categories = ["OperationalLogs"] } } : {},
+    local.mail ? { mail = { id = azurerm_communication_service.mail[0].id, categories = ["EmailSendMailOperational"] } } : {},
+  ) : {}
+}
+
+resource "azurerm_monitor_diagnostic_setting" "audit" {
+  for_each                   = local.audit_log_targets
+  name                       = "audit-logs"
+  target_resource_id         = each.value.id
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this[0].id
+
+  dynamic "enabled_log" {
+    for_each = each.value.categories
+
+    content {
+      category = enabled_log.value
+    }
   }
 }
 

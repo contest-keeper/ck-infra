@@ -74,9 +74,12 @@ if [[ -z "$storage_account" ]]; then
     --location "$location" --sku Standard_LRS --kind StorageV2 \
     --min-tls-version TLS1_2 --allow-blob-public-access false --allow-shared-key-access false \
     --output none
-  az storage account blob-service-properties update --account-name "$storage_account" \
-    --resource-group "$state_group" --enable-versioning true --output none
 fi
+# The state holds every secret of the environment: a bad write or delete must be undoable. Outside the `if`, so an
+# account made before this line gets it too (develop's did not have it).
+az storage account blob-service-properties update --account-name "$storage_account" \
+  --resource-group "$state_group" --enable-versioning true \
+  --enable-delete-retention true --delete-retention-days 30 --output none
 storage_id=$(az storage account show --name "$storage_account" --resource-group "$state_group" --query id -o tsv)
 state_group_id=$(az group show --name "$state_group" --query id -o tsv)
 
@@ -231,6 +234,19 @@ done
 # with its group. A Contributor cannot remove a lock (that needs Owner or User Access Administrator). To change the
 # group yourself, run `az lock delete --name keep-state --resource-group <the state group>` first.
 lock_state
+
+# Production's data stores get the same lock, so neither the deploy identity nor a slip in the portal deletes them.
+# Terraform cannot make it: the deploy identity is a Contributor, which may not write locks. Only what exists is
+# locked, so run this again after the first deploy. A lock also blocks deleting what lies under it (role assignments
+# on a secret or the queue, the contest job's Cosmos role, a container, a diagnostic setting): see docs/azure.md.
+if [[ "${environments[0]}" == production ]]; then
+  for id in $(az resource list --resource-group "$env_group" --query "[?type=='Microsoft.DocumentDB/databaseAccounts' || type=='Microsoft.KeyVault/vaults' || type=='Microsoft.ServiceBus/namespaces' || (type=='Microsoft.Storage/storageAccounts' && tags.component=='downloads')].id" -o tsv); do
+    if [[ -z "$(az lock list --resource "$id" --query "[?name=='keep-data'].name" -o tsv)" ]]; then
+      az lock create --name keep-data --lock-type CanNotDelete --resource "$id" \
+        --notes "Keeper Hub data (bootstrap.sh)" --output none
+    fi
+  done
+fi
 
 cat <<EOF
 

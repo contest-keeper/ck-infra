@@ -27,6 +27,9 @@ ingress_min_replicas = 1
 ingress_serves_domain = true
 # About 4.5 GB of logs a month, under the 5 GB Log Analytics takes in for free. A burst can overshoot and be billed.
 log_daily_quota_gb = 0.15
+# Who wrote or deleted data (Cosmos control plane, blob writes and deletes, Service Bus operations, mail sent), into the
+# same workspace. At today's traffic a few MB a day, inside the free 5 GB a month; develop leaves it off.
+audit_logs = true
 # Azure mails the owners and contributors of the resource group when the month's cost is forecast to pass this, and
 # again when it does, in the billing currency of the subscription. It warns, it does not stop anything.
 monthly_budget = 15
