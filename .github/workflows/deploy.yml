@@ -12,12 +12,14 @@ name: Deploy Hub (reusable)
 #   AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, TFSTATE_RESOURCE_GROUP, TFSTATE_STORAGE,
 #   AZURE_CLIENT_ID_DEVELOP, AZURE_CLIENT_ID_PRODUCTION   (bootstrap.sh prints them)
 #   OUTAGE_QUEUE   (per environment: true makes the queue and the proxy in front of the Hub. Run bootstrap.sh first)
-#   HUB_DOMAIN, MAIL_DOMAIN   (per environment: where the Hub answers and sends mail from, for example hub.dev.contestkeeper.com
+#   HUB_DOMAIN, MAIL_DOMAIN   (per environment: where the Hub answers and sends mail from, for example hub-dev.contestkeeper.com
 #                              and mail.dev.contestkeeper.com. Empty: no custom domain / no mail)
 #   IMAGE_PUBLISHER_SUBJECT   (per environment: the GitHub OIDC subject of the ck-os image workflow in that environment
 #                              of ck-os. Empty: no publisher identity)
 #   ALERT_EMAIL   (per environment: the address Azure mails when the Hub is down or erroring. Empty: no alerts, and a production deploy only warns)
 #   CLOUDFLARE_ZONE_ID   (the zone of the custom domain; not a secret. Empty: Terraform makes no DNS records)
+#   HUB_BEHIND_CLOUDFLARE   (per environment: true proxies HUB_DOMAIN through Cloudflare and lets only Cloudflare reach
+#                           the proxy app, see infra/azure/hub_cloudflare.tf. Deploy a new HUB_DOMAIN once without it first)
 
 on:
   workflow_call:
@@ -44,7 +46,7 @@ on:
         description: GitHub token with read:packages, to pull a private Hub image
         required: false
       cloudflare_token:
-        description: Cloudflare API token that may edit DNS in the zone of the custom domain, and nothing else
+        description: Cloudflare API token that may edit DNS in the zone of the custom domain (docs/azure.md lists what hub_behind_cloudflare and zone_domain add)
         required: false
       config_signing_key:
         description: The key the Hub signs stick settings with (base64 seed), one per environment (production callers pass the secret CK_CONFIG_SIGNING_KEY_PRODUCTION). Empty means the Hub cannot sign.
@@ -90,6 +92,7 @@ jobs:
       # Per environment, so another deployment (a contest's own Hub) only needs other variables. Empty: no custom domain / no mail.
       TF_VAR_custom_domain: ${{ vars.HUB_DOMAIN }}
       TF_VAR_outage_queue: ${{ vars.OUTAGE_QUEUE == 'true' }}
+      TF_VAR_hub_behind_cloudflare: ${{ vars.HUB_BEHIND_CLOUDFLARE == 'true' }}
       TF_VAR_mail_domain: ${{ vars.MAIL_DOMAIN }}
       # Empty: alerts.tf makes nothing, and check-deploy-inputs.sh warns for production.
       TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}

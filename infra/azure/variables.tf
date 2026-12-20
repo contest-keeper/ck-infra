@@ -177,13 +177,13 @@ variable "codeforces_secret" {
 }
 
 variable "custom_domain" {
-  description = "A hostname the Hub also answers on, for example hub.dev.contestkeeper.com. Azure makes and renews its certificate. The DNS records in docs/azure.md must exist before this is applied. Leave empty to use only Azure's own address."
+  description = "A hostname the Hub also answers on, for example hub-dev.contestkeeper.com (one label under the zone, so Cloudflare's free certificate covers it when proxied). Azure makes and renews its certificate. The DNS records in docs/azure.md must exist before this is applied. Leave empty to use only Azure's own address."
   type        = string
   default     = ""
 
   validation {
     condition     = var.custom_domain == "" || can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,}$", var.custom_domain))
-    error_message = "Use a lowercase hostname with at least three labels, such as hub.dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: its record is the website's."
+    error_message = "Use a lowercase hostname with at least three labels, such as hub-dev.contestkeeper.com. The domain itself (contestkeeper.com) is refused: its record is the website's."
   }
 }
 
@@ -240,6 +240,48 @@ variable "mail_dmarc_policy" {
     condition     = contains(["", "none", "quarantine", "reject"], var.mail_dmarc_policy)
     error_message = "Use none, quarantine or reject, or leave empty for no DMARC record."
   }
+}
+
+variable "hub_behind_cloudflare" {
+  description = "Proxies the Hub's name through Cloudflare with an Origin CA certificate and lets only Cloudflare reach the proxy app (hub_cloudflare.tf). Needs custom_domain, cloudflare_zone_id and the proxy (outage_queue, ingress_serves_domain). A new name must be deployed once with this off first."
+  type        = bool
+  default     = false
+}
+
+# Source: https://www.cloudflare.com/ips-v4 (2026-12-20). Container Apps ingress is IPv4 only, so Cloudflare reaches it
+# over IPv4 and the IPv6 list (https://www.cloudflare.com/ips-v6) is not needed. Check the list when Cloudflare announces
+# a change: a missing range turns away the visitors that data centre serves.
+variable "cloudflare_ipv4_ranges" {
+  description = "Cloudflare's published IPv4 ranges: the only addresses allowed to reach the proxy app when hub_behind_cloudflare is on."
+  type        = list(string)
+  default = [
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22",
+  ]
+
+  validation {
+    condition     = alltrue([for r in var.cloudflare_ipv4_ranges : can(cidrhost(r, 0)) && !strcontains(r, ":")])
+    error_message = "Use IPv4 ranges in CIDR form, such as 173.245.48.0/20."
+  }
+}
+
+variable "cloudflare_hub_hosts" {
+  description = "The Hub names of every environment that may sit behind Cloudflare. Used only with zone_domain (production), which owns the zone's rules for them: Full (strict) TLS, no browser check, no managed WAF or rate limit on stick paths."
+  type        = list(string)
+  default     = []
 }
 
 variable "zone_domain" {

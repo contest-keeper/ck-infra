@@ -89,3 +89,84 @@ resource "cloudflare_ruleset" "redirects" {
     }
   }]
 }
+
+# ---------------------------------------------------------------- the Hub names behind Cloudflare (hub_cloudflare.tf)
+
+# Free plan rules for the Hub names of every environment (cloudflare_hub_hosts). They act only on proxied traffic, so
+# they are harmless before a Hub is proxied. Sticks and the Forge are programs (ureq user agent), not browsers: no
+# check may challenge them, because a challenge is a page they cannot solve.
+locals {
+  hub_rules = local.manage_zone && length(var.cloudflare_hub_hosts) > 0
+  hub_hosts = "{${join(" ", [for h in var.cloudflare_hub_hosts : "\"${h}\""])}}"
+  # What sticks send: a WAF false positive here would drop a contest's reports and recordings.
+  stick_paths = "(http.request.uri.path eq \"/api/v1/heartbeat\" or starts_with(http.request.uri.path, \"/api/v1/events\") or starts_with(http.request.uri.path, \"/api/v1/recordings\") or starts_with(http.request.uri.path, \"/api/v1/enrol\"))"
+}
+
+# Full (strict): Cloudflare checks the Origin CA certificate of the Hub. Browser Integrity Check off for the whole Hub
+# name, because the Forge logs in from the desktop app.
+resource "cloudflare_ruleset" "hub_config" {
+  count   = local.hub_rules ? 1 : 0
+  zone_id = var.cloudflare_zone_id
+  name    = "hub config"
+  kind    = "zone"
+  phase   = "http_config_settings"
+
+  rules = [{
+    description = "Hub: strict TLS to the origin, no browser check"
+    expression  = "(http.host in ${local.hub_hosts})"
+    action      = "set_config"
+    action_parameters = {
+      ssl = "strict"
+      bic = false
+    }
+  }]
+}
+
+resource "cloudflare_ruleset" "hub_firewall" {
+  count   = local.hub_rules ? 1 : 0
+  zone_id = var.cloudflare_zone_id
+  name    = "hub firewall"
+  kind    = "zone"
+  phase   = "http_request_firewall_custom"
+
+  rules = [{
+    description = "Sticks: skip the managed WAF, the rate limit and the security level"
+    expression  = "(http.host in ${local.hub_hosts} and ${local.stick_paths})"
+    action      = "skip"
+    action_parameters = {
+      phases   = ["http_request_firewall_managed", "http_ratelimit"]
+      products = ["bic", "securityLevel"]
+    }
+    logging = { enabled = true }
+  }]
+}
+
+# The one rate-limit rule the Free plan allows: path only, counted per address and data centre over 10 s. The Hub keeps
+# its own per-address limits (sign-up 10 an hour); this stops a flood before it reaches Azure.
+resource "cloudflare_ruleset" "hub_rate_limit" {
+  count   = local.hub_rules ? 1 : 0
+  zone_id = var.cloudflare_zone_id
+  name    = "hub rate limit"
+  kind    = "zone"
+  phase   = "http_ratelimit"
+
+  rules = [{
+    description = "Login and sign-up: 10 a 10 s per address"
+    expression  = "(http.request.uri.path in {\"/api/v1/login\" \"/api/v1/register\"})"
+    action      = "block"
+    ratelimit = {
+      characteristics     = ["ip.src", "cf.colo.id"]
+      period              = 10
+      requests_per_period = 10
+      mitigation_timeout  = 10
+    }
+  }]
+}
+
+# Bot Fight Mode challenges programs and cannot be skipped per name or path on the Free plan, so it stays off for the
+# whole zone.
+resource "cloudflare_bot_management" "this" {
+  count      = local.hub_rules ? 1 : 0
+  zone_id    = var.cloudflare_zone_id
+  fight_mode = false
+}

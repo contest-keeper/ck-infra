@@ -597,8 +597,9 @@ locals {
   front = var.ingress_serves_domain ? azurerm_container_app.ingress[0] : azurerm_container_app.hub
 }
 
-# The records Azure looks for before it adds the name. Both stay "DNS only": a proxied record hides them
-# from Azure's check.
+# The records Azure looks for before it adds the name. "DNS only" unless the Hub is behind Cloudflare
+# (hub_cloudflare.tf): a proxied record hides the CNAME from Azure's managed certificate check, so that mode uses its
+# own certificate. A new name must first be deployed with hub_behind_cloudflare off, so Azure can add it.
 resource "cloudflare_dns_record" "hub_cname" {
   count   = local.manage_dns ? 1 : 0
   zone_id = var.cloudflare_zone_id
@@ -606,7 +607,7 @@ resource "cloudflare_dns_record" "hub_cname" {
   type    = "CNAME"
   content = local.front.ingress[0].fqdn
   ttl     = 1
-  proxied = false
+  proxied = local.hub_cf
   comment = "Keeper Hub (${var.name}), made by Terraform"
 }
 
@@ -645,12 +646,13 @@ resource "azurerm_container_app_custom_domain" "hub" {
 }
 
 # Adding the name does not make its certificate: the hostname stays unbound ("Disabled") and HTTPS fails.
-# Azure makes the free managed certificate and attaches it with this command. It waits until the certificate
-# is issued, which can take a while. It runs again only when the hostname or the app is made again, never on
-# an ordinary deploy, and it is safe to repeat. The deploy has signed in with az already.
+# Azure makes the free managed certificate and attaches it with this command, or, behind Cloudflare, attaches the
+# Origin CA certificate (hub_cloudflare.tf). It waits until the certificate is issued, which can take a while. It
+# runs again only when the hostname, the app or the certificate changes, never on an ordinary deploy, and it is
+# safe to repeat. The deploy has signed in with az already.
 resource "terraform_data" "hub_certificate" {
   count            = var.custom_domain != "" ? 1 : 0
-  triggers_replace = [azurerm_container_app_custom_domain.hub[0].id, local.front.id]
+  triggers_replace = [azurerm_container_app_custom_domain.hub[0].id, local.front.id, one(azurerm_container_app_environment_certificate.hub_origin[*].id)]
 
   provisioner "local-exec" {
     command = join(" ", [
@@ -659,7 +661,7 @@ resource "terraform_data" "hub_certificate" {
       "--name ${local.front.name}",
       "--hostname ${var.custom_domain}",
       "--environment ${local.own_environment ? azurerm_container_app_environment.this[0].id : data.azurerm_container_app_environment.shared[0].id}",
-      "--validation-method CNAME",
+      local.hub_cf ? "--certificate ${azurerm_container_app_environment_certificate.hub_origin[0].id}" : "--validation-method CNAME",
     ])
   }
 }

@@ -177,6 +177,30 @@ Without `CLOUDFLARE_ZONE_ID` Terraform makes no records, and you have to create 
 deploy. Read the values with `terraform output custom_domain_target` (the CNAME's target) and
 `terraform output custom_domain_verification_id` (the TXT's value).
 
+### Behind Cloudflare
+
+The GitHub environment variable `HUB_BEHIND_CLOUDFLARE=true` (`hub_behind_cloudflare`, [`hub_cloudflare.tf`](../infra/azure/hub_cloudflare.tf))
+proxies the Hub's name through Cloudflare (Free plan: DDoS protection, the free managed WAF, one rate-limit rule) and
+lets only Cloudflare's IPv4 ranges (`cloudflare_ipv4_ranges`) reach the proxy app. The certificate is then a 15-year
+Cloudflare Origin CA certificate, bound to the proxy app: Azure's managed one cannot renew behind a proxy. The deploy
+checks the Hub on its public name, since the Azure address refuses the runner.
+
+- **Needs** the ck-hub version that reads `CF-Connecting-IP` from Cloudflare's addresses and keeps every wait under
+  Cloudflare's 100 s.
+- **A name one label under the zone** (`hub-dev.contestkeeper.com`, not `hub.dev.contestkeeper.com`): the free
+  Universal SSL certificate covers `*.contestkeeper.com` only.
+- **A new name is deployed once with the variable off**, so Azure can check the DNS-only CNAME and add it. Then set the
+  variable and deploy again.
+- **Turning it off** is a deploy with the variable false: the record goes back to DNS only and Azure's managed
+  certificate is bound again. Do not grey the cloud in the dashboard instead: only Cloudflare trusts the Origin CA certificate.
+- **Zone rules** (`zone.tf`, made by production, which sets `zone_domain` and `cloudflare_hub_hosts`): Full (strict)
+  TLS and no Browser Integrity Check on the Hub names, a skip of the managed WAF and the rate limit for the stick paths,
+  a rate limit of 10 requests in 10 s per address on login and sign-up, and Bot Fight Mode off for the zone (it
+  challenges sticks and cannot be skipped on the Free plan). Until production has applied them, a proxied develop Hub
+  runs on the zone's defaults: check that SSL/TLS is Full or Full (strict) and Bot Fight Mode is off first.
+- **Token**: the environment's Cloudflare token also needs **Zone → SSL and Certificates → Edit** (the Origin CA
+  certificate). Production's needs **Config Rules**, **Zone WAF** and **Bot Management** Edit for the zone rules.
+
 ## Running in an environment that already exists
 
 `shared_environment_name` and `shared_environment_resource_group` in the tfvars make the Hub join an existing

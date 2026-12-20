@@ -1,0 +1,82 @@
+# The Hub behind Cloudflare: off changes nothing, on proxies the name and lets only Cloudflare reach the proxy app.
+# Plans against made-up providers.
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      tenant_id = "00000000-0000-0000-0000-000000000000"
+      object_id = "00000000-0000-0000-0000-000000000001"
+    }
+  }
+  mock_data "azurerm_resource_group" {
+    defaults = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ckhub"
+      location = "westeurope"
+    }
+  }
+}
+mock_provider "cloudflare" {}
+mock_provider "random" {}
+mock_provider "time" {}
+mock_provider "tls" {}
+
+variables {
+  image                 = "ghcr.io/contest-keeper/ck-hub:test"
+  custom_domain         = "hub-dev.example.com"
+  cloudflare_zone_id    = "0123456789abcdef0123456789abcdef"
+  outage_queue          = true
+  ingress_serves_domain = true
+}
+
+run "off_keeps_the_name_dns_only_and_the_proxy_open" {
+  command = plan
+  assert {
+    condition     = !cloudflare_dns_record.hub_cname[0].proxied && length(azurerm_container_app.ingress[0].ingress[0].ip_security_restriction) == 0 && length(azurerm_container_app_environment_certificate.hub_origin) == 0
+    error_message = "With hub_behind_cloudflare off nothing changes: Azure's managed certificate needs the DNS-only record."
+  }
+}
+
+run "on_proxies_the_name_and_admits_only_cloudflare" {
+  command = plan
+  variables {
+    hub_behind_cloudflare = true
+  }
+  assert {
+    condition     = cloudflare_dns_record.hub_cname[0].proxied
+    error_message = "The Hub's record is proxied."
+  }
+  # Without the list anyone could skip the WAF through the Azure address and forge CF-Connecting-IP.
+  assert {
+    condition     = length(azurerm_container_app.ingress[0].ingress[0].ip_security_restriction) == length(var.cloudflare_ipv4_ranges) && alltrue([for r in azurerm_container_app.ingress[0].ingress[0].ip_security_restriction : r.action == "Allow"])
+    error_message = "The proxy app allows Cloudflare's ranges and nothing else."
+  }
+  assert {
+    condition     = cloudflare_origin_ca_certificate.hub[0].requested_validity == 5475 && cloudflare_origin_ca_certificate.hub[0].hostnames == tolist([var.custom_domain])
+    error_message = "A 15-year Origin CA certificate for the Hub's name, so no person renews it."
+  }
+  # The deploy checks the Hub from a GitHub runner, which the Azure address now refuses.
+  assert {
+    condition     = output.hub_url == "https://${var.custom_domain}"
+    error_message = "hub_url is the public name behind Cloudflare."
+  }
+}
+
+run "zone_rules_never_challenge_sticks" {
+  command = plan
+  variables {
+    zone_domain          = "example.com"
+    cloudflare_hub_hosts = ["hub.example.com", "hub-dev.example.com"]
+  }
+  assert {
+    condition     = strcontains(cloudflare_ruleset.hub_firewall[0].rules[0].expression, "/api/v1/heartbeat") && cloudflare_ruleset.hub_firewall[0].rules[0].action == "skip"
+    error_message = "Stick paths skip the managed WAF and the rate limit."
+  }
+  # The Free plan accepts only path fields in a rate-limit rule; a host or method field fails the apply.
+  assert {
+    condition     = !strcontains(cloudflare_ruleset.hub_rate_limit[0].rules[0].expression, "http.host") && cloudflare_ruleset.hub_rate_limit[0].rules[0].ratelimit.period == 10
+    error_message = "The rate-limit rule uses the path only and the 10 s period of the Free plan."
+  }
+  assert {
+    condition     = cloudflare_ruleset.hub_config[0].rules[0].action_parameters.ssl == "strict" && !cloudflare_bot_management.this[0].fight_mode
+    error_message = "Full (strict) to the origin, and Bot Fight Mode off: it challenges sticks and cannot be skipped on Free."
+  }
+}
