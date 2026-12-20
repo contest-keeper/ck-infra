@@ -90,6 +90,10 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "0"
       - run: terraform init -backend=false -input=false
+        working-directory: infra/subscription
+      - run: terraform validate
+        working-directory: infra/subscription
+      - run: terraform init -backend=false -input=false
         working-directory: infra/website
       - run: terraform validate
         working-directory: infra/website
