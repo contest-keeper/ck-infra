@@ -32,15 +32,7 @@ It is for whoever runs these services. It is a work in progress.
 
 ## How it fits
 
-```mermaid
-flowchart LR
-    Forge["Keeper Forge"] -->|writes| Stick["USB stick<br/>Keeper OS + ck-agent"]
-    Forge -->|registers sticks| Hub["Keeper Hub"]
-    Stick -->|signed reports| Hub
-    Hub -->|commands| Stick
-    Stick -->|submissions| Judge["Judge<br/>Codeforces, vJudge"]
-    Judge -->|submission list| Hub
-```
+<p align="center"><img src="docs/images/how-it-fits.svg" width="100%" alt="Keeper Forge writes the USB sticks and registers them with Keeper Hub. Each stick sends signed reports to the Hub and gets commands back. Contestants submit to the judge, and the Hub reads the judge's submission list to compare."></p>
 
 [Keeper Forge](https://github.com/contest-keeper/ck-forge) prepares the sticks,
 [Keeper OS](https://github.com/contest-keeper/ck-os) runs on them,
@@ -50,14 +42,7 @@ deployed with [ck-infra](https://github.com/contest-keeper/ck-infra).
 
 ## What deploys what
 
-```mermaid
-flowchart LR
-    H["ck-hub<br/>merge to develop"] -->|image, then deploy| A["Develop Hub<br/>on Azure"]
-    M["Run by hand"] -->|chosen version| A
-    M -->|chosen version| P["Production Hub<br/>on Azure"]
-    W["ck-website<br/>merge to develop"] -->|deploy| S["Develop website"]
-    F["ck-forge<br/>merge to develop"] -->|publish installer| D["Develop downloads"]
-```
+<p align="center"><img src="docs/images/infra-deploys.svg" width="100%" alt="A merge to develop updates the develop Hub, website or downloads. Promoting to main, or a release, updates production after approval. Keeper OS images reach a Hub from a release or a manual run."></p>
 
 ## Deploy the Hub
 
@@ -68,7 +53,7 @@ publishes with an SBOM and a signed build provenance attestation. Pin a version 
 ### Azure
 
 Run `infra/azure/bootstrap.sh` once, set the GitHub variables and environments it prints, then let
-`ck-hub` deploy: every merge to `develop` goes to the develop environment. Production is deployed after every Hub release, once a reviewer approves the `production` environment, or by hand
+`ck-hub` deploy: every merge to `develop` goes to the develop environment. Production is deployed when `develop` is promoted to `main`, once a reviewer approves the `production` environment, or by hand
 with the **Deploy to Azure** workflow ([`deploy-azure.yml`](.github/workflows/deploy-azure.yml)); it runs release versions only.
 On Azure the Hub can answer on its own domain with a managed certificate (DNS records are made in
 Cloudflare by the deploy) and sends mail through Azure Communication Services Email

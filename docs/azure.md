@@ -1,11 +1,16 @@
 # Keeper Hub on Azure
 
+**In short:** Terraform in `infra/azure` builds everything the Hub needs on Azure: the container, the database,
+the secrets vault, storage and mail. Run `bootstrap.sh` once per environment; after that, merges in ck-hub
+deploy by themselves. This guide covers the one-time setup, names, domains, mail and what to do when a deploy
+stops.
+
 Two environments, each in its own Azure subscription, with its own state, database and Azure identity. The resource group has the same name (`rg-ckhub`) in both, because the subscription is the environment:
 
 | Environment | Resource group | Runs | Deployed |
 |---|---|---|---|
 | `develop` | `rg-ckhub` | the newest `develop` build (`:sha-<commit>`), sleeps when idle | automatically after every merge to `develop` |
-| `production` | `rg-ckhub` | a released version (`:0.2.0`), always on | automatically after every Hub release, once you approve it |
+| `production` | `rg-ckhub` | a released version (`:0.2.0`), always on | automatically when `develop` is promoted to `main`, once you approve it |
 
 What each one contains:
 
@@ -25,10 +30,12 @@ A Container App kept on costs 5 to 10 EUR, almost nothing for one that sleeps. C
 
 1. A pull request is merged into `develop` in `ck-hub`: the workflow `develop.yml` builds the image, publishes
    `ghcr.io/contest-keeper/ck-hub:sha-<commit>` and `:develop`, and deploys it to the `develop` environment.
-2. `develop` is promoted to `main`. `release-please` opens a release pull request that raises the version from the
-   commit messages (`feat` raises the minor, `fix` the patch, `feat!` the major) and writes the changelog. Merging it
-   tags the release, publishes `:<version>` and `:latest`, and starts the production deploy, which waits for your
-   approval in the `production` environment.
+2. `release-please` keeps a release pull request open on `develop` that raises the version from the commit
+   messages (`feat` raises the minor, `fix` the patch, `feat!` the major) and writes the changelog. Merging it
+   tags the release.
+3. `develop` is promoted to `main`. The workflow `production.yml` tags the image of the release commit as
+   `:<version>`, `:<major>.<minor>` and `:latest` (it is not built again) and starts the production deploy, which
+   waits for your approval in the `production` environment.
 
 The version is never typed by hand. Rolling back is running **Deploy to Azure** with an older version.
 
@@ -43,8 +50,8 @@ admin rights on the GitHub organization.
 
 1. **Make the environments first**: `develop` and `production` in `ck-hub`, `ck-infra`, `ck-forge` and
    `ck-website` (Settings, Environments). On `production`, add yourself as a required reviewer and allow deployments
-   from `main` only in `ck-infra` and `ck-website`, and from `develop` only in `ck-hub` and `ck-forge` (their
-   releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
+   from `main` only in `ck-hub`, `ck-infra` and `ck-website` (ck-hub deploys production when `develop` is promoted to
+   `main`), and from `develop` only in `ck-forge` (its releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
    decide who can deploy: Azure trusts the environment name. Do this before the bootstrap: until the rules exist,
    any job naming the environment can sign in.
 

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="900" height="420" role="img" aria-label="What deploys what: a merge to develop in ck-hub, ck-website or ck-forge updates the develop Hub, the develop website or the develop downloads. Promoting develop to main, or a release, updates production after a reviewer approves. Keeper OS images reach a Hub's storage from a release or a manual run.">
+<title>What deploys what: a merge to develop in ck-hub, ck-website or ck-forge updates the develop Hub, the develop website or the develop downloads. Promoting develop to main, or a release, updates production after a reviewer approves. Keeper OS images reach a Hub's storage from a release or a manual run.</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Inter',system-ui,sans-serif;fill:#0F1F2E}
+.t{font-size:14px;font-weight:600}.s{font-size:12px;fill:#56656F}.l{font-size:12px;fill:#3D4B55}
+.h{font-size:12px;font-weight:600;fill:#56656F}
+.box{fill:#F5F9F9;stroke:#9FB3B8;stroke-width:1.2}.key{fill:#E1F1F0;stroke:#0B7C7A;stroke-width:1.6}
+.bg{fill:#FFFFFF}.note{fill:#FFF7E0;stroke:#D6B656;stroke-width:1}.ln{stroke:#3D4B55;stroke-width:1.4;fill:none}
+.dash{stroke-dasharray:5 4}.life{stroke:#9FB3B8;stroke-width:1.2;stroke-dasharray:3 4}
+.bad{stroke:#C0392B}.ah{fill:#3D4B55}.ahb{fill:#C0392B}.x{fill:#C0392B;font-size:14px;font-weight:700}
+@media (prefers-color-scheme:dark){.bg{fill:#0C1216}text{fill:#F2F6F8}.s,.h{fill:#9AA8B2}.l{fill:#C4CFD6}
+.box{fill:#131B21;stroke:#3A4C57}.key{fill:#12302F;stroke:#6FD6D2}.note{fill:#2E2812;stroke:#8A7330}
+.ln{stroke:#C4CFD6}.ah{fill:#C4CFD6}.life{stroke:#3A4C57}.bad{stroke:#F07167}.ahb{fill:#F07167}.x{fill:#F07167}}
+</style>
+<rect class="bg" width="900" height="420" rx="12"/>
+<text class="h" x="380" y="30" text-anchor="middle">Develop</text>
+<text class="h" x="720" y="30" text-anchor="middle">Production, after approval</text>
+<rect class="box" x="20" y="50" width="150" height="56" rx="10"/>
+<text class="t" x="95.0" y="83.0" text-anchor="middle">ck-hub</text>
+<rect class="box" x="290" y="50" width="180" height="56" rx="10"/>
+<text class="t" x="380.0" y="83.0" text-anchor="middle">Develop Hub</text>
+<rect class="key" x="620" y="50" width="200" height="56" rx="10"/>
+<text class="t" x="720.0" y="83.0" text-anchor="middle">Production Hub</text>
+<polyline class="ln" points="170,78 290,78"/>
+<polygon class="ah" points="290,78 281.0,73.5 281.0,82.5"/>
+<text class="l" x="230" y="70" text-anchor="middle">merge to develop</text>
+<polyline class="ln" points="170,94 230,94 230,122 545,122 545,78 620,78"/>
+<polygon class="ah" points="620,78 611.0,73.5 611.0,82.5"/>
+<text class="l" x="508" y="117" text-anchor="middle">promote to main</text>
+<rect class="box" x="20" y="138" width="150" height="56" rx="10"/>
+<text class="t" x="95.0" y="171.0" text-anchor="middle">ck-website</text>
+<rect class="box" x="290" y="138" width="180" height="56" rx="10"/>
+<text class="t" x="380.0" y="171.0" text-anchor="middle">Develop website</text>
+<rect class="key" x="620" y="138" width="200" height="56" rx="10"/>
+<text class="t" x="720.0" y="171.0" text-anchor="middle">contestkeeper.com</text>
+<polyline class="ln" points="170,166 290,166"/>
+<polygon class="ah" points="290,166 281.0,161.5 281.0,170.5"/>
+<text class="l" x="230" y="158" text-anchor="middle">merge to develop</text>
+<polyline class="ln" points="170,182 230,182 230,210 545,210 545,166 620,166"/>
+<polygon class="ah" points="620,166 611.0,161.5 611.0,170.5"/>
+<text class="l" x="508" y="205" text-anchor="middle">promote to main</text>
+<rect class="box" x="20" y="226" width="150" height="56" rx="10"/>
+<text class="t" x="95.0" y="259.0" text-anchor="middle">ck-forge</text>
+<rect class="box" x="290" y="226" width="180" height="56" rx="10"/>
+<text class="t" x="380.0" y="259.0" text-anchor="middle">Develop downloads</text>
+<rect class="key" x="620" y="226" width="200" height="56" rx="10"/>
+<text class="t" x="720.0" y="259.0" text-anchor="middle">Production downloads</text>
+<polyline class="ln" points="170,254 290,254"/>
+<polygon class="ah" points="290,254 281.0,249.5 281.0,258.5"/>
+<text class="l" x="230" y="246" text-anchor="middle">merge to develop</text>
+<polyline class="ln" points="170,270 230,270 230,298 545,298 545,254 620,254"/>
+<polygon class="ah" points="620,254 611.0,249.5 611.0,258.5"/>
+<text class="l" x="508" y="293" text-anchor="middle">release</text>
+<rect class="box" x="20" y="314" width="150" height="56" rx="10"/>
+<text class="t" x="95.0" y="347.0" text-anchor="middle">ck-os</text>
+<rect class="box" x="290" y="314" width="180" height="56" rx="10"/>
+<text class="t" x="380.0" y="347.0" text-anchor="middle">Develop Hub images</text>
+<rect class="key" x="620" y="314" width="200" height="56" rx="10"/>
+<text class="t" x="720.0" y="347.0" text-anchor="middle">Production Hub images</text>
+<polyline class="ln" points="170,342 290,342"/>
+<polygon class="ah" points="290,342 281.0,337.5 281.0,346.5"/>
+<text class="l" x="230" y="334" text-anchor="middle">run by hand</text>
+<polyline class="ln" points="170,358 230,358 230,386 545,386 545,342 620,342"/>
+<polygon class="ah" points="620,342 611.0,337.5 611.0,346.5"/>
+<text class="l" x="508" y="381" text-anchor="middle">release</text>
+<text class="s" x="450" y="410" text-anchor="middle">The Deploy to Azure workflow can also put any release version on either Hub by hand.</text>
+</svg>
