@@ -27,11 +27,9 @@ variables {
 # void DMARC for the whole domain).
 run "only_production_owns_the_zone" {
   command = plan
-  variables {
-    zone_domain = try(regex("(?m)^zone_domain\\s*=\\s*\"([^\"]*)\"", file("environments/develop.tfvars"))[0], "")
-  }
+  # Any mention, whatever its syntax: the zone_domain default (empty) is what keeps develop out of the zone.
   assert {
-    condition     = length(cloudflare_dns_record.zone_dmarc) == 0 && length(cloudflare_zone_dnssec.this) == 0 && length(cloudflare_ruleset.redirects) == 0
+    condition     = !can(regex("(?m)^\\s*zone_domain", file("environments/develop.tfvars"))) && length(cloudflare_dns_record.zone_dmarc) == 0 && length(cloudflare_zone_dnssec.this) == 0 && length(cloudflare_ruleset.redirects) == 0
     error_message = "develop.tfvars must not set zone_domain: production owns the zone-wide records."
   }
 }
