@@ -264,20 +264,19 @@ a few minutes, so do it on develop first.
 
 ## The website's name
 
-The site is plain files in a storage account's static website, which cannot serve HTTPS on a name of your own.
-`public_hostname` in `infra/website/environments/*.tfvars` (develop: `dev.contestkeeper.com`) puts a Cloudflare
-Worker in front of it. When it, `cloudflare_zone_id` and `cloudflare_account_id` are set, the deploy makes, in
-Cloudflare:
+Cloudflare serves the site. `WEBSITE_DOMAIN` (develop: `dev.contestkeeper.com`) is the public name; when it,
+`cloudflare_zone_id` and `cloudflare_account_id` are set, the deploy makes, in Cloudflare:
 
-- a proxied CNAME for the public name (it must be proxied for the Worker to run),
-- a small Worker that fetches the page from the storage's web host and returns it, and
+- a proxied CNAME for the public name (it must be proxied for the Worker route to run; its target does not matter),
+- a Worker with the built site uploaded as static assets, and the security headers for them, and
 - a route that sends the public name to that Worker.
 
-The Worker makes the request itself because storage answers only to its own host name, and rewriting the Host
-header with an origin rule is not available on every Cloudflare plan (the free plan refuses it). The Worker
-checks the storage certificate like any browser. The free Workers plan allows 100,000 requests a day, plenty
-for a development copy of a website. Production works the same way, on `contestkeeper.com`: the website repository's
-`production.yml` deploys it from `main`.
+Requests for files are served by Cloudflare without running the Worker's script, so they are free and do not count
+toward the free plan's 100,000 Worker requests a day. The script runs only for a path with no file: it fetches
+`/downloads/<folder>/latest.json` from the storage account's static website (the Forge pipelines still write it there,
+and the develop site shows that version) and answers anything else with the site's 404 page. Plain HTTP for files is
+redirected by the zone's **Always Use HTTPS** setting (SSL/TLS > Edge Certificates), which must stay on. Production
+works the same way, on `contestkeeper.com`: the website repository's `production.yml` deploys it from `main`.
 
 What the deploy needs, in the calling repository (`ck-website`): the variables `CLOUDFLARE_ZONE_ID`,
 `CLOUDFLARE_ACCOUNT_ID` and `WEBSITE_DOMAIN` (none is secret) and, in the GitHub environment being deployed, the secret
