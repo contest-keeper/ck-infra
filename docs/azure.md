@@ -50,8 +50,8 @@ admin rights on the GitHub organization.
 
 1. **Make the environments first**: `develop` and `production` in `ck-hub`, `ck-infra`, `ck-forge` and
    `ck-website` (Settings, Environments). On `production`, add yourself as a required reviewer and allow deployments
-   from `main` only in `ck-infra` and `ck-website`, and from `develop` only in `ck-hub` and `ck-forge` (their
-   releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
+   from `main` only in `ck-hub`, `ck-infra` and `ck-website` (ck-hub deploys production when `develop` is promoted to
+   `main`), and from `develop` only in `ck-forge` (its releases are tagged and built from `develop`). On `develop`, allow the `develop` branch only. These rules are what
    decide who can deploy: Azure trusts the environment name. Do this before the bootstrap: until the rules exist,
    any job naming the environment can sign in.
 
