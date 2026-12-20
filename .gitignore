@@ -15,6 +15,7 @@ Thumbs.db
 
 # Terraform
 .terraform/
+.terraform-*/
 *.tfstate
 *.tfstate.*
 *.tfplan
