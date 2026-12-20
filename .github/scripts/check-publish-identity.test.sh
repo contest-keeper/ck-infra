@@ -8,9 +8,11 @@ w=.github/workflows/publish-download.yml
 
 bash -n "$b" || fail "bootstrap.sh does not parse"
 grep -q 'publish_app="ck-publish-' "$b" || fail "bootstrap.sh makes no ck-publish identity"
-# Its roles are exactly these two. A Contributor here would give the publish job the whole group.
-roles=$(grep -A1 'for role in .*"Reader"' "$b" | head -1)
-case "$roles" in *'"Storage Blob Data Contributor" "Reader"; do'*) ;; *) fail "publish roles are not Blob Data Contributor and Reader: $roles" ;; esac
+# Blob writes only in the downloads and $web containers. A role on the group would also reach the recordings.
+grep -q -- '--role "Reader" --scope "$group_id"' "$b" || fail "the publish identity has no Reader on the group"
+grep -q 'for target in "stckhub${env_short}plc001/downloads" "stckweb${env_short}plc001/\\$web"; do' "$b" || fail "the publish identity does not write to exactly the downloads and \$web containers"
+grep -q -- '--role "Storage Blob Data Contributor" --scope "${account_id}/blobServices/default/containers/${target#\*/}"' "$b" || fail "the publish identity's blob role is not scoped to a container"
+grep -qE -- '"Storage Blob Data Contributor".*"\$group_id"|for role in "Storage Blob Data Contributor" "Reader"' "$b" && fail "the publish identity gets Blob Data Contributor on the whole group"
 # Only ck-forge calls publish-download.yml; no other repository may mint this identity.
 grep -q '^publish_repos=("ck-forge")$' "$b" || fail "publish_repos is not just ck-forge"
 # The workflow prefers the publish identity and falls back to the deploy one, so a setup without it keeps working.

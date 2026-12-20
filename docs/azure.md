@@ -61,9 +61,10 @@ admin rights on the GitHub organization.
    `ck-forge` or `ck-website`, and only has rights on its own resource group (plus the state container). A develop deploy cannot touch
    production.
 
-   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Storage Blob
-   Data Contributor and Reader on the whole group, so it can read, write and delete blobs in every container of the
-   group, recordings included; it has no Contributor and cannot change roles) that the publish workflow uses when
+   It also makes a second, narrower application per environment (`ck-publish-<env>`, for `ck-forge`: Reader on the
+   group and Storage Blob Data Contributor on the `downloads` container of `stckhub<env>plc001` and the `$web`
+   container of `stckweb<env>plc001` only, never recordings; it has no Contributor and cannot change roles; those
+   accounts are made by the first deploy, so run the script again after it) that the publish workflow uses when
    `AZURE_PUBLISH_CLIENT_ID_<ENV>` is set, and puts a `CanNotDelete` lock on the state group. To change that group
    yourself, remove the lock first (`az lock delete --name keep-state --resource-group rg-ckhub-tfstate`); a run with
    `REMOVE_OLD_STATE_ROLE=1` takes it off and puts it back by itself. After a manual change, put it back with
@@ -311,7 +312,7 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **Public endpoints, Entra-only keys.** Key Vault, Cosmos DB, both storage accounts and Service Bus answer on public
   addresses: Container Apps on the Consumption plan have no stable outgoing address to allow-list, and Service Bus
   Basic has no network rules. What guards them is that account keys are off (Cosmos, storage, Service Bus) or kept
-  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Storage Blob Data Contributor and Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
+  away from the Hub (Key Vault), and most roles are scoped to one container, queue, secret or database. The wider ones are: the publish identity's Reader on the resource group, the Hub's Cosmos DB data role on the account, and the Hub's Storage Blob Delegator on the storage account. The access key of the
   mail service is the exception; it lives in a Container App secret and in the state.
 - **One Hub copy.** Login lockouts live in memory, so more than one copy would let an attacker try the
   passwords on each. Do not raise `max_replicas` before that state moves into Cosmos DB.

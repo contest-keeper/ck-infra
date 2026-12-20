@@ -223,9 +223,21 @@ for environment in "${environments[@]}"; do
       fi
     done
   done
-  for role in "Storage Blob Data Contributor" "Reader"; do
+  # Reader on the group to find the accounts; blob writes only in the two containers it publishes to (installers in
+  # downloads, the website in $web), never recordings or status. Those accounts are made by the first deploy, so run
+  # this again after it.
+  az role assignment create --assignee-object-id "$publish_principal" --assignee-principal-type ServicePrincipal \
+    --role "Reader" --scope "$group_id" --output none
+  env_short="${environment/develop/dev}"
+  env_short="${env_short/production/prod}"
+  for target in "stckhub${env_short}plc001/downloads" "stckweb${env_short}plc001/\$web"; do
+    account_id=$(az storage account show --name "${target%%/*}" --resource-group "$env_group" --query id -o tsv 2>/dev/null || true)
+    if [[ -z "$account_id" ]]; then
+      echo "No storage account ${target%%/*} yet: run this again after the first deploy to let ${publish_app} write to it."
+      continue
+    fi
     az role assignment create --assignee-object-id "$publish_principal" --assignee-principal-type ServicePrincipal \
-      --role "$role" --scope "$group_id" --output none
+      --role "Storage Blob Data Contributor" --scope "${account_id}/blobServices/default/containers/${target#*/}" --output none
   done
   publish_client_ids[$environment]="$publish_id"
 done
