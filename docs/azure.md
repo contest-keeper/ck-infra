@@ -175,7 +175,7 @@ What the deploy needs, once per environment:
 | Where | Name | What |
 |---|---|---|
 | The calling repository's GitHub variables (organization or repository) | `CLOUDFLARE_ZONE_ID` | The zone id of the domain (Cloudflare, domain Overview, API section). Not a secret. |
-| The calling repository's GitHub environment `develop` or `production` | secret `CLOUDFLARE_API_TOKEN` | A token with **Zone → DNS → Edit** on that one zone, and nothing else. |
+| The calling repository's GitHub environment `develop` or `production` | secret `CLOUDFLARE_API_TOKEN` | A token with **Zone → DNS → Edit** on that one zone, and nothing else. Production's also needs **Zone → Single Redirect → Edit** for `zone_domain`. |
 
 "Calling repository" is `ck-hub` for the deploys it starts after every build, and `ck-infra` for the manual
 `deploy-azure.yml` run. A secret in one of them is not visible to the other, so set it in both.
@@ -183,6 +183,56 @@ What the deploy needs, once per environment:
 Without `CLOUDFLARE_ZONE_ID` Terraform makes no records, and you have to create them yourself before the
 deploy. Read the values with `terraform output custom_domain_target` (the CNAME's target) and
 `terraform output custom_domain_verification_id` (the TXT's value).
+
+### Behind Cloudflare
+
+The GitHub environment variable `HUB_BEHIND_CLOUDFLARE=true` (`hub_behind_cloudflare`, [`hub_cloudflare.tf`](../infra/azure/hub_cloudflare.tf))
+proxies the Hub's name through Cloudflare (Free plan: DDoS protection, the free managed WAF, one rate-limit rule) and
+lets only Cloudflare's IPv4 ranges (`cloudflare_ipv4_ranges`) reach the proxy app. The certificate is then a 15-year
+Cloudflare Origin CA certificate, bound to the proxy app: Azure's managed one cannot renew behind a proxy. The deploy
+checks the Hub on its public name, since the Azure address refuses the runner.
+
+The certificate is made **once by hand** per environment and passed in as the environment secrets `HUB_ORIGIN_CERT_PEM`
+and `HUB_ORIGIN_KEY_PEM`, so no Cloudflare token needs SSL and Certificates Edit (on the develop token that permission
+could change the zone's SSL for production too). Without both secrets the variable changes nothing and the plan warns.
+
+1. Cloudflare dashboard → contestkeeper.com → **SSL/TLS → Origin Server → Create Certificate**.
+2. **Generate private key and CSR with Cloudflare**, key type **RSA (2048)**.
+3. Hostnames: remove the defaults (`*.contestkeeper.com`, `contestkeeper.com`) and enter only the environment's Hub
+   name (`hub-dev.contestkeeper.com` for develop, `hub.contestkeeper.com` for production).
+4. Certificate validity **15 years** → **Create**. Key format **PEM**.
+5. Save the Origin Certificate as `origin.pem` and the Private Key as `origin.key` (the key is shown only once).
+6. Set them in the environment of both repositories that deploy (ck-hub and ck-infra), then delete the files:
+
+   ```sh
+   for r in ck-hub ck-infra; do
+     gh secret set HUB_ORIGIN_CERT_PEM -R contest-keeper/$r -e develop < origin.pem
+     gh secret set HUB_ORIGIN_KEY_PEM -R contest-keeper/$r -e develop < origin.key
+   done
+   rm origin.pem origin.key
+   ```
+
+   Production: the same with `hub.contestkeeper.com` and `-e production`.
+
+Callers of `deploy.yml` pass them as `hub_origin_cert_pem: ${{ secrets.HUB_ORIGIN_CERT_PEM }}` and
+`hub_origin_key_pem: ${{ secrets.HUB_ORIGIN_KEY_PEM }}` (ck-hub `develop.yml` and `production.yml` too).
+A new certificate in the secrets (a renewal or a new name) re-binds on the next deploy.
+
+- **Needs** the ck-hub version that reads `CF-Connecting-IP` from Cloudflare's addresses and keeps every wait under
+  Cloudflare's 100 s.
+- **A name one label under the zone** (`hub-dev.contestkeeper.com`, not `hub.dev.contestkeeper.com`): the free
+  Universal SSL certificate covers `*.contestkeeper.com` only.
+- **A new name is deployed once with the variable off**, so Azure can check the DNS-only CNAME and add it. Then set the
+  variable and deploy again.
+- **Turning it off** is a deploy with the variable false: the record goes back to DNS only and Azure's managed
+  certificate is bound again. Do not grey the cloud in the dashboard instead: only Cloudflare trusts the Origin CA certificate.
+- **Zone rules** (`zone.tf`, made by production, which sets `zone_domain` and `cloudflare_hub_hosts`): Full (strict)
+  TLS and no Browser Integrity Check on the Hub names, a skip of the managed WAF and the rate limit for the stick paths,
+  a rate limit of 10 requests in 10 s per address on login and sign-up, and Bot Fight Mode off for the zone (it
+  challenges sticks and cannot be skipped on the Free plan). Until production has applied them, a proxied develop Hub
+  runs on the zone's defaults: check that SSL/TLS is Full or Full (strict) and Bot Fight Mode is off first.
+- **Token**: nothing more for the Hub itself. Production's token needs **Config Rules**, **Zone WAF** and
+  **Bot Management** Edit for the zone rules.
 
 ## Running in an environment that already exists
 
@@ -280,6 +330,7 @@ are not secrets).
 |---|---|
 | `alert_email` | In production the deploy passes the GitHub environment variable `ALERT_EMAIL` and warns in the deploy log ("ALERT_EMAIL not set: production alerts are off") when it is empty, because then there are no alerts. Makes `alerts.tf`: an action group that mails this address, and metric alerts for 5xx answers of the Hub and the proxy, queue dead letters and backlog, Cosmos DB 429 and storage egress (`alert_egress_gb_per_hour`, default 2 GB an hour). There is no restart alert: Azure's `RestartCount` is a lifetime counter. |
 | `mail_dmarc_policy`, `mail_dmarc_report_address` | Publishes `_dmarc.<mail_domain>` with strict alignment and this policy (`none`, `quarantine`, `reject`). Start with `quarantine`. Leave empty on a domain that already has a DMARC record. Clearing it later, once Terraform has made or adopted the record, plans to delete `_dmarc.<mail_domain>` and the domain has no DMARC policy until the setting is restored; to keep the record in Cloudflare without Terraform, remove it from the state first (`terraform state rm`). |
+| `zone_domain` | Production only (`contestkeeper.com`). Makes the records and settings of the whole zone (`zone.tf`): `_dmarc.<zone_domain>` with `p=reject` (the apex sends no mail; its MX is Cloudflare Email Routing), CAA records for DigiCert (the Azure managed Hub certificates) and Cloudflare's CAs, DNSSEC (Cloudflare is the registrar, so it publishes the DS record), and `www` redirecting to the apex. Develop shares the zone and must leave it empty, or the two states overwrite each other. `mail_dmarc_report_address` is used as `rua` here too. The production token then also needs Zone → Single Redirect → Edit. |
 | `recordings_max_age_days` | A storage rule that deletes blobs under `recordings/` after this many days: a backstop for the Hub's own clean-up. Set it above the longest retention an organizer can choose. The `recordings` container is in the downloads storage account, whose blob soft delete keeps every deleted blob, expired recordings included, recoverable for `soft_delete_days` (14 by default, 1 in develop) before it is gone for good. |
 | `soft_delete_days` | How long a deleted or replaced blob, and a deleted container, in the downloads account can be restored. Default 14; `develop.tfvars` sets 1 so replaced images and installers stop costing money after a day. Production does not set it. A change applies to later deletions only: blobs already soft-deleted keep the expiry they were given. |
 | `log_daily_quota_gb` | Daily cap of the log workspace; applies only when the Hub makes its own workspace (`shared_environment_name` empty), not in a shared environment. Past it Azure drops logs for the rest of the day, Key Vault audit events included. |
