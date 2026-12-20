@@ -651,8 +651,9 @@ resource "azurerm_container_app_custom_domain" "hub" {
 # runs again only when the hostname, the app or the certificate changes, never on an ordinary deploy, and it is
 # safe to repeat. The deploy has signed in with az already.
 resource "terraform_data" "hub_certificate" {
-  count            = var.custom_domain != "" ? 1 : 0
-  triggers_replace = [azurerm_container_app_custom_domain.hub[0].id, local.front.id, one(azurerm_container_app_environment_certificate.hub_origin[*].id)]
+  count = var.custom_domain != "" ? 1 : 0
+  # The certificate joins the list only behind Cloudflare, so turning this on or off re-binds, and an ordinary deploy does not.
+  triggers_replace = concat([azurerm_container_app_custom_domain.hub[0].id, local.front.id], azurerm_container_app_environment_certificate.hub_origin[*].id)
 
   provisioner "local-exec" {
     command = join(" ", [

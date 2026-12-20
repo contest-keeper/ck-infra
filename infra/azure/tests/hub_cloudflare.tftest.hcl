@@ -33,6 +33,11 @@ run "off_keeps_the_name_dns_only_and_the_proxy_open" {
     condition     = !cloudflare_dns_record.hub_cname[0].proxied && length(azurerm_container_app.ingress[0].ingress[0].ip_security_restriction) == 0 && length(azurerm_container_app_environment_certificate.hub_origin) == 0
     error_message = "With hub_behind_cloudflare off nothing changes: Azure's managed certificate needs the DNS-only record."
   }
+  # A third trigger, even a null one, would re-run the certificate bind in every environment on the next deploy.
+  assert {
+    condition     = length(terraform_data.hub_certificate[0].triggers_replace) == 2
+    error_message = "With the switch off the certificate bind keeps its two triggers."
+  }
 }
 
 run "on_proxies_the_name_and_admits_only_cloudflare" {
