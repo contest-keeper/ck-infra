@@ -243,7 +243,7 @@ variable "mail_dmarc_policy" {
 }
 
 variable "hub_behind_cloudflare" {
-  description = "Proxies the Hub's name through Cloudflare with an Origin CA certificate and lets only Cloudflare reach the proxy app (hub_cloudflare.tf). Needs custom_domain, cloudflare_zone_id and the proxy (outage_queue, ingress_serves_domain). A new name must be deployed once with this off first."
+  description = "Proxies the Hub's name through Cloudflare with an Origin CA certificate and lets only Cloudflare reach the proxy app (hub_cloudflare.tf). Needs custom_domain, cloudflare_zone_id, the proxy (outage_queue, ingress_serves_domain) and hub_origin_cert_pem / hub_origin_key_pem. A new name must be deployed once with this off first."
   type        = bool
   default     = false
 }
@@ -276,6 +276,21 @@ variable "cloudflare_ipv4_ranges" {
     condition     = alltrue([for r in var.cloudflare_ipv4_ranges : can(cidrhost(r, 0)) && !strcontains(r, ":")])
     error_message = "Use IPv4 ranges in CIDR form, such as 173.245.48.0/20."
   }
+}
+
+# The Origin CA certificate of custom_domain and its key, made once by hand in the Cloudflare dashboard (docs/azure.md).
+variable "hub_origin_cert_pem" {
+  description = "The Cloudflare Origin CA certificate of custom_domain, PEM. Used only with hub_behind_cloudflare. From the environment secret HUB_ORIGIN_CERT_PEM."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "hub_origin_key_pem" {
+  description = "The private key of hub_origin_cert_pem, PEM, unencrypted. From the environment secret HUB_ORIGIN_KEY_PEM."
+  type        = string
+  default     = ""
+  sensitive   = true
 }
 
 variable "cloudflare_hub_hosts" {

@@ -17,7 +17,6 @@ mock_provider "azurerm" {
 mock_provider "cloudflare" {}
 mock_provider "random" {}
 mock_provider "time" {}
-mock_provider "tls" {}
 
 variables {
   image                 = "ghcr.io/contest-keeper/ck-hub:test"
@@ -44,6 +43,8 @@ run "on_proxies_the_name_and_admits_only_cloudflare" {
   command = plan
   variables {
     hub_behind_cloudflare = true
+    hub_origin_cert_pem   = "-----BEGIN CERTIFICATE-----\ncert\n-----END CERTIFICATE-----\n"
+    hub_origin_key_pem    = "-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n"
   }
   assert {
     condition     = cloudflare_dns_record.hub_cname[0].proxied
@@ -54,14 +55,28 @@ run "on_proxies_the_name_and_admits_only_cloudflare" {
     condition     = length(azurerm_container_app.ingress[0].ingress[0].ip_security_restriction) == length(var.cloudflare_ipv4_ranges) && alltrue([for r in azurerm_container_app.ingress[0].ingress[0].ip_security_restriction : r.action == "Allow"])
     error_message = "The proxy app allows Cloudflare's ranges and nothing else."
   }
+  # The certificate made by hand, uploaded as one PEM (certificate, then key) and bound in place of Azure's own.
   assert {
-    condition     = cloudflare_origin_ca_certificate.hub[0].requested_validity == 5475 && cloudflare_origin_ca_certificate.hub[0].hostnames == tolist([var.custom_domain])
-    error_message = "A 15-year Origin CA certificate for the Hub's name, so no person renews it."
+    condition     = nonsensitive(azurerm_container_app_environment_certificate.hub_origin[0].certificate_blob_base64 == base64encode("${trimspace(var.hub_origin_cert_pem)}\n${trimspace(var.hub_origin_key_pem)}\n")) && length(terraform_data.hub_certificate[0].triggers_replace) == 3
+    error_message = "The proxy app gets the Origin CA certificate from the secrets, and a new certificate re-binds."
   }
   # The deploy checks the Hub from a GitHub runner, which the Azure address now refuses.
   assert {
     condition     = output.hub_url == "https://${var.custom_domain}"
     error_message = "hub_url is the public name behind Cloudflare."
+  }
+}
+
+# Without the secrets the switch must not proxy the name: the Hub would have no certificate Cloudflare accepts.
+run "on_without_the_certificate_changes_nothing_and_warns" {
+  command = plan
+  variables {
+    hub_behind_cloudflare = true
+  }
+  expect_failures = [check.hub_behind_cloudflare_has_what_it_needs]
+  assert {
+    condition     = !cloudflare_dns_record.hub_cname[0].proxied && length(azurerm_container_app.ingress[0].ingress[0].ip_security_restriction) == 0
+    error_message = "With no certificate the record stays DNS only and the proxy stays open."
   }
 }
 

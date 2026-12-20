@@ -185,6 +185,32 @@ lets only Cloudflare's IPv4 ranges (`cloudflare_ipv4_ranges`) reach the proxy ap
 Cloudflare Origin CA certificate, bound to the proxy app: Azure's managed one cannot renew behind a proxy. The deploy
 checks the Hub on its public name, since the Azure address refuses the runner.
 
+The certificate is made **once by hand** per environment and passed in as the environment secrets `HUB_ORIGIN_CERT_PEM`
+and `HUB_ORIGIN_KEY_PEM`, so no Cloudflare token needs SSL and Certificates Edit (on the develop token that permission
+could change the zone's SSL for production too). Without both secrets the variable changes nothing and the plan warns.
+
+1. Cloudflare dashboard → contestkeeper.com → **SSL/TLS → Origin Server → Create Certificate**.
+2. **Generate private key and CSR with Cloudflare**, key type **RSA (2048)**.
+3. Hostnames: remove the defaults (`*.contestkeeper.com`, `contestkeeper.com`) and enter only the environment's Hub
+   name (`hub-dev.contestkeeper.com` for develop, `hub.contestkeeper.com` for production).
+4. Certificate validity **15 years** → **Create**. Key format **PEM**.
+5. Save the Origin Certificate as `origin.pem` and the Private Key as `origin.key` (the key is shown only once).
+6. Set them in the environment of both repositories that deploy (ck-hub and ck-infra), then delete the files:
+
+   ```sh
+   for r in ck-hub ck-infra; do
+     gh secret set HUB_ORIGIN_CERT_PEM -R contest-keeper/$r -e develop < origin.pem
+     gh secret set HUB_ORIGIN_KEY_PEM -R contest-keeper/$r -e develop < origin.key
+   done
+   rm origin.pem origin.key
+   ```
+
+   Production: the same with `hub.contestkeeper.com` and `-e production`.
+
+Callers of `deploy.yml` pass them as `hub_origin_cert_pem: ${{ secrets.HUB_ORIGIN_CERT_PEM }}` and
+`hub_origin_key_pem: ${{ secrets.HUB_ORIGIN_KEY_PEM }}` (ck-hub `develop.yml` and `production.yml` too).
+A new certificate in the secrets (a renewal or a new name) re-binds on the next deploy.
+
 - **Needs** the ck-hub version that reads `CF-Connecting-IP` from Cloudflare's addresses and keeps every wait under
   Cloudflare's 100 s.
 - **A name one label under the zone** (`hub-dev.contestkeeper.com`, not `hub.dev.contestkeeper.com`): the free
@@ -198,8 +224,8 @@ checks the Hub on its public name, since the Azure address refuses the runner.
   a rate limit of 10 requests in 10 s per address on login and sign-up, and Bot Fight Mode off for the zone (it
   challenges sticks and cannot be skipped on the Free plan). Until production has applied them, a proxied develop Hub
   runs on the zone's defaults: check that SSL/TLS is Full or Full (strict) and Bot Fight Mode is off first.
-- **Token**: the environment's Cloudflare token also needs **Zone → SSL and Certificates → Edit** (the Origin CA
-  certificate). Production's needs **Config Rules**, **Zone WAF** and **Bot Management** Edit for the zone rules.
+- **Token**: nothing more for the Hub itself. Production's token needs **Config Rules**, **Zone WAF** and
+  **Bot Management** Edit for the zone rules.
 
 ## Running in an environment that already exists
 

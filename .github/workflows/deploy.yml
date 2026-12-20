@@ -19,7 +19,8 @@ name: Deploy Hub (reusable)
 #   ALERT_EMAIL   (per environment: the address Azure mails when the Hub is down or erroring. Empty: no alerts, and a production deploy only warns)
 #   CLOUDFLARE_ZONE_ID   (the zone of the custom domain; not a secret. Empty: Terraform makes no DNS records)
 #   HUB_BEHIND_CLOUDFLARE   (per environment: true proxies HUB_DOMAIN through Cloudflare and lets only Cloudflare reach
-#                           the proxy app, see infra/azure/hub_cloudflare.tf. Deploy a new HUB_DOMAIN once without it first)
+#                           the proxy app, see infra/azure/hub_cloudflare.tf. Deploy a new HUB_DOMAIN once without it first.
+#                           Needs the secrets hub_origin_cert_pem and hub_origin_key_pem)
 
 on:
   workflow_call:
@@ -46,7 +47,7 @@ on:
         description: GitHub token with read:packages, to pull a private Hub image
         required: false
       cloudflare_token:
-        description: Cloudflare API token that may edit DNS in the zone of the custom domain (docs/azure.md lists what hub_behind_cloudflare and zone_domain add)
+        description: Cloudflare API token that may edit DNS in the zone of the custom domain (docs/azure.md lists what zone_domain adds)
         required: false
       config_signing_key:
         description: The key the Hub signs stick settings with (base64 seed), one per environment (production callers pass the secret CK_CONFIG_SIGNING_KEY_PRODUCTION). Empty means the Hub cannot sign.
@@ -56,6 +57,12 @@ on:
         required: false
       codeforces_secret:
         description: Codeforces API secret that goes with codeforces_key.
+        required: false
+      hub_origin_cert_pem:
+        description: The Cloudflare Origin CA certificate of HUB_DOMAIN (PEM), made by hand (docs/azure.md). Used only with HUB_BEHIND_CLOUDFLARE; callers pass the environment secret HUB_ORIGIN_CERT_PEM.
+        required: false
+      hub_origin_key_pem:
+        description: The private key of hub_origin_cert_pem (PEM); callers pass the environment secret HUB_ORIGIN_KEY_PEM.
         required: false
 
 permissions:
@@ -88,6 +95,8 @@ jobs:
       TF_VAR_config_signing_key: ${{ secrets.config_signing_key }}
       TF_VAR_codeforces_key: ${{ secrets.codeforces_key }}
       TF_VAR_codeforces_secret: ${{ secrets.codeforces_secret }}
+      TF_VAR_hub_origin_cert_pem: ${{ secrets.hub_origin_cert_pem }}
+      TF_VAR_hub_origin_key_pem: ${{ secrets.hub_origin_key_pem }}
       TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       # Per environment, so another deployment (a contest's own Hub) only needs other variables. Empty: no custom domain / no mail.
       TF_VAR_custom_domain: ${{ vars.HUB_DOMAIN }}

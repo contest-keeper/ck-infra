@@ -15,11 +15,6 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.9"
     }
-    # The private key and request of the Origin CA certificate (hub_cloudflare.tf).
-    tls = {
-      source  = "hashicorp/tls"
-      version = "~> 4.1"
-    }
     time = {
       source  = "hashicorp/time"
       version = "~> 0.13"
