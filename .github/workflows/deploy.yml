@@ -111,6 +111,7 @@ jobs:
       # Only whether it is set, never its value.
       HAS_SIGNING_KEY: ${{ secrets.config_signing_key != '' }}
       HAS_REGISTRY_TOKEN: ${{ secrets.registry_token != '' }}
+      HAS_ORIGIN_CERT: ${{ secrets.hub_origin_cert_pem != '' && secrets.hub_origin_key_pem != '' }}
     defaults:
       run:
         working-directory: infra/azure

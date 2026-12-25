@@ -115,7 +115,7 @@ locals {
   hub_rules = local.manage_zone && length(var.cloudflare_hub_hosts) > 0
   hub_hosts = "{${join(" ", [for h in var.cloudflare_hub_hosts : "\"${h}\""])}}"
   # What sticks send: a WAF false positive here would drop a contest's reports and recordings.
-  stick_paths = "(http.request.uri.path eq \"/api/v1/heartbeat\" or starts_with(http.request.uri.path, \"/api/v1/events\") or starts_with(http.request.uri.path, \"/api/v1/recordings\") or starts_with(http.request.uri.path, \"/api/v1/enrol\"))"
+  stick_paths = "(http.request.uri.path eq \"/api/v1/heartbeat\" or starts_with(http.request.uri.path, \"/api/v1/events\") or starts_with(http.request.uri.path, \"/api/v1/recordings\") or starts_with(http.request.uri.path, \"/api/v1/enrol\") or http.request.uri.path eq \"/api/v1/stick/session\")"
 }
 
 # Full (strict): Cloudflare checks the Origin CA certificate of the Hub. Browser Integrity Check off for the whole Hub

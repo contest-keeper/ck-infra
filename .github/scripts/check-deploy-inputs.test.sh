@@ -38,6 +38,10 @@ run fail "production without domain"  "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_custom
 run fail "production without mail"    "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_mail_domain=
 run fail "production without zone"    "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_cloudflare_zone_id=
 run ok   "production without alert address" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_alert_email=
+run fail "behind cloudflare without its certificate" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_hub_behind_cloudflare=true HAS_ORIGIN_CERT=false
+run ok   "behind cloudflare with its certificate" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_hub_behind_cloudflare=true HAS_ORIGIN_CERT=true
+run ok   "behind cloudflare, older deploy.yml" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_hub_behind_cloudflare=true
+run ok   "no cloudflare, no certificate" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_hub_behind_cloudflare=false HAS_ORIGIN_CERT=false
 # It deploys, but says so: a silent pass would hide that production has no alerts.
 out=$(env -i PATH="$PATH" "${prod[@]}" IMAGE_TAG=0.2.0 TF_VAR_alert_email= bash "$script" 2>&1)
 if ! grep -q "ALERT_EMAIL not set: production alerts are off" <<< "$out"; then

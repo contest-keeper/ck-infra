@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Guards of deploy.yml that need only environment variables. Fails closed before any Azure sign-in.
 # Inputs (all from `env:`, never expanded into the script): ENVIRONMENT, IMAGE_TAG, HAS_SIGNING_KEY, HAS_REGISTRY_TOKEN,
-# TF_VAR_custom_domain, TF_VAR_mail_domain, TF_VAR_cloudflare_zone_id, TF_VAR_alert_email.
+# HAS_ORIGIN_CERT, TF_VAR_hub_behind_cloudflare, TF_VAR_custom_domain, TF_VAR_mail_domain, TF_VAR_cloudflare_zone_id, TF_VAR_alert_email.
 set -euo pipefail
 
 # The tag goes into the image name and into the job summary: only characters a tag can have.
@@ -16,6 +16,12 @@ if [ "${HAS_SIGNING_KEY:-}" != true ]; then
 fi
 if [ "${HAS_REGISTRY_TOKEN:-}" != true ]; then
   echo "the registry_token secret is empty: the calling repository needs GHCR_PULL_TOKEN" >&2; exit 1
+fi
+
+# Terraform only warns and leaves the Hub reachable without Cloudflare, while the owner thinks it is protected. Only an
+# explicit false stops the deploy: a caller pinned to an older deploy.yml does not say.
+if [ "${TF_VAR_hub_behind_cloudflare:-}" = true ] && [ "${HAS_ORIGIN_CERT:-}" = false ]; then
+  echo "HUB_BEHIND_CLOUDFLARE is true but HUB_ORIGIN_CERT_PEM or HUB_ORIGIN_KEY_PEM is empty (docs/azure.md, Behind Cloudflare)" >&2; exit 1
 fi
 
 if [ "${ENVIRONMENT:-}" = production ]; then
