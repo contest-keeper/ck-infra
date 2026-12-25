@@ -194,7 +194,7 @@ checks the Hub on its public name, since the Azure address refuses the runner.
 
 The certificate is made **once by hand** per environment and passed in as the environment secrets `HUB_ORIGIN_CERT_PEM`
 and `HUB_ORIGIN_KEY_PEM`, so no Cloudflare token needs SSL and Certificates Edit (on the develop token that permission
-could change the zone's SSL for production too). Without both secrets the variable changes nothing and the plan warns.
+could change the zone's SSL for production too). With the variable on and a secret missing, the deploy stops.
 
 1. Cloudflare dashboard → contestkeeper.com → **SSL/TLS → Origin Server → Create Certificate**.
 2. **Generate private key and CSR with Cloudflare**, key type **RSA (2048)**.
