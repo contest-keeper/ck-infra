@@ -54,14 +54,8 @@ variable "cloudflare_account_id" {
   }
 }
 
-variable "legacy_names" {
-  description = "Keep the storage name made before Microsoft's naming convention (it ends in a random suffix). A different name deletes the site's storage and makes a new one."
-  type        = bool
-  default     = false
-}
-
 variable "environment" {
-  description = "The environment in resource names: dev, test or prod (Microsoft's abbreviations). Not used while legacy_names is on."
+  description = "The environment in resource names: dev, test or prod (Microsoft's abbreviations)."
   type        = string
   default     = "dev"
 
