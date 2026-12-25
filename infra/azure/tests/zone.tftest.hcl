@@ -83,3 +83,19 @@ run "no_website_hosts_no_https_rule" {
     error_message = "Without website hosts only the www rule exists."
   }
 }
+
+# A path missing here goes through the managed WAF, where a false positive drops what a stick sends.
+run "every_stick_path_skips_the_waf" {
+  command = plan
+  variables {
+    zone_domain          = "example.org"
+    cloudflare_hub_hosts = ["hub.example.org"]
+  }
+  assert {
+    condition = alltrue([
+      for path in ["heartbeat", "events", "recordings", "enrol", "stick/session"] :
+      strcontains(cloudflare_ruleset.hub_firewall[0].rules[0].expression, "\"/api/v1/${path}\"")
+    ])
+    error_message = "Every path a stick sends to must skip the managed WAF."
+  }
+}
