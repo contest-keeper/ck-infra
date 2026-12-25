@@ -1,31 +1,24 @@
 data "azurerm_client_config" "current" {}
 
-resource "random_string" "suffix" {
-  length  = 5
-  upper   = false
-  special = false
-}
-
 locals {
-  suffix = random_string.suffix.result
   # <environment>-<region>, or just <environment> when no region code is set (Microsoft's <type>-<workload>-<env>-<region>-<instance>).
   env_region = var.region_code == "" ? var.environment : "${var.environment}-${var.region_code}"
   # Microsoft's naming convention (Cloud Adoption Framework): <type>-<workload>-<environment>-<instance>, with the
-  # type abbreviations of its resource-abbreviations table. legacy_names keeps the names made before it, which end in
-  # a random suffix: a rename means deleting the resource, so an existing environment keeps them until it is moved.
-  base = var.legacy_names ? "${var.name}-${local.suffix}" : "${var.name}-${local.env_region}-001"
+  # type abbreviations of its resource-abbreviations table. Azure cannot rename most of these: another name deletes the
+  # resource and its data.
+  base = "${var.name}-${local.env_region}-001"
   names = {
-    key_vault        = var.legacy_names ? "kv-${var.name}-${local.suffix}" : "kv-${local.base}"
-    downloads        = var.legacy_names ? "${var.name}dl${local.suffix}" : "st${var.name}${replace(local.env_region, "-", "")}001"
-    hub_identity     = var.legacy_names ? "id-${local.base}" : "id-${var.name}-hub-${local.env_region}-001"
-    publish_identity = var.legacy_names ? "id-${local.base}-image-publish" : "id-${var.name}-publish-${local.env_region}-001"
-    ingress_identity = var.legacy_names ? "id-${local.base}-ingress" : "id-${var.name}-ingress-${local.env_region}-001"
-    hub_app          = var.legacy_names ? "ca-${local.base}" : "ca-${var.name}-hub-${local.env_region}-001"
-    ingress_app      = var.legacy_names ? "ca-${local.base}-in" : "ca-${var.name}-ingress-${local.env_region}-001"
-    scaler_identity  = var.legacy_names ? "id-${local.base}-scaler" : "id-${var.name}-scaler-${local.env_region}-001"
-    scaler_job       = var.legacy_names ? "caj-${local.base}-scaler" : "caj-${var.name}-scaler-${local.env_region}-001"
-    service_bus      = var.legacy_names ? "sb-${local.base}" : "sbns-${local.base}"
-    communication    = var.legacy_names ? "cs-${local.base}" : "acs-${local.base}"
+    key_vault        = "kv-${local.base}"
+    downloads        = "st${var.name}${replace(local.env_region, "-", "")}001"
+    hub_identity     = "id-${var.name}-hub-${local.env_region}-001"
+    publish_identity = "id-${var.name}-publish-${local.env_region}-001"
+    ingress_identity = "id-${var.name}-ingress-${local.env_region}-001"
+    hub_app          = "ca-${var.name}-hub-${local.env_region}-001"
+    ingress_app      = "ca-${var.name}-ingress-${local.env_region}-001"
+    scaler_identity  = "id-${var.name}-scaler-${local.env_region}-001"
+    scaler_job       = "caj-${var.name}-scaler-${local.env_region}-001"
+    service_bus      = "sbns-${local.base}"
+    communication    = "acs-${local.base}"
   }
 }
 
