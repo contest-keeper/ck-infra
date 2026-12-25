@@ -10,6 +10,7 @@ terraform {
       source  = "cloudflare/cloudflare"
       version = "~> 5.29"
     }
+    # Only to drop the old random suffix from the state; remove it once both environments have deployed without it.
     random = {
       source  = "hashicorp/random"
       version = "~> 3.9"

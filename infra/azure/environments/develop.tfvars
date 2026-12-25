@@ -3,8 +3,7 @@
 # MAIL_DOMAIN (see deploy.yml).
 # Develop was rebuilt from zero on 2026-12-12 with Microsoft's naming convention (owner decision): names are
 # <type>-ckhub-dev-plc-001 in Poland Central (the region part avoids the names a purge-protected Key Vault
-# reserves for 30 days after a delete). Production still keeps its older suffixed names.
-legacy_names = false
+# reserves for 30 days after a delete).
 environment  = "dev"
 region_code  = "plc"
 min_replicas = 0

@@ -5,6 +5,5 @@
 name = "ckwebprod"
 # Microsoft naming convention in Poland Central (owner decision, same as develop): the storage is
 # stckwebprodprodplc001 (21 of 24 characters). The Worker keeps its name.
-legacy_names = false
-environment  = "prod"
-region_code  = "plc"
+environment = "prod"
+region_code = "plc"

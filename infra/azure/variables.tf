@@ -10,7 +10,7 @@ variable "name" {
 }
 
 variable "environment" {
-  description = "The environment in resource names: dev, test or prod (Microsoft's abbreviations). Not used while legacy_names is on."
+  description = "The environment in resource names: dev, test or prod (Microsoft's abbreviations)."
   type        = string
   default     = "dev"
 
@@ -29,12 +29,6 @@ variable "region_code" {
     condition     = can(regex("^[a-z]{0,4}$", var.region_code))
     error_message = "Use up to 4 lowercase letters."
   }
-}
-
-variable "legacy_names" {
-  description = "Keep the resource names made before the Microsoft naming convention (they end in a random suffix). Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus namespace or Container App: a different name deletes the resource and makes a new one, with its data lost. An environment that already exists keeps this on until it is moved on purpose."
-  type        = bool
-  default     = false
 }
 
 variable "resource_group_name" {
