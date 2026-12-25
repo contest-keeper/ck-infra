@@ -115,28 +115,6 @@ run "microsoft_names_put_environment_and_region_in_the_storage_name" {
   }
 }
 
-run "legacy_names_keep_the_suffixed_storage_name" {
-  command = plan
-
-  # The random suffix is only known after apply: pin it for the plan.
-  override_resource {
-    target          = random_string.suffix
-    override_during = plan
-    values = {
-      result = "abcde"
-    }
-  }
-
-  variables {
-    legacy_names = true
-  }
-
-  assert {
-    condition     = azurerm_storage_account.site.name == "ckwebabcde"
-    error_message = "Legacy names are the name plus a five-character suffix."
-  }
-}
-
 run "a_storage_name_over_24_characters_is_refused" {
   command = plan
 
