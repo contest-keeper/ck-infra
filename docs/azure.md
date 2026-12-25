@@ -139,15 +139,10 @@ The workload is `ckhub`, the environment `dev` or `prod` (the `environment` vari
 The email service (`ecs-...`), the alerts and the budget have no entry in Microsoft's table and keep their prefix with
 the same ending.
 
-**Do not change a name of an environment that exists.** Both have the region in theirs (`region_code = "plc"`), for example
-`ca-ckhub-hub-prod-plc-001`. Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus namespace or
-Container App: a new name deletes the resource and makes another, and the data in it is lost. A test fails if an edit
-changes production's names. Moving an environment is a decision of its own: copy what must survive (the Cosmos data, the
-Key Vault secrets including the update key), and change what names the old resources (the `CK_IMAGE_DOWNLOAD_ACCOUNT` variable, the DNS records the plan shows).
-The plan will not go through while the `prevent_destroy` guards stand: they are on the Cosmos account (`cosmos.tf`), the Key
-Vault and the downloads storage account (`main.tf`) and the Service Bus namespace (`queue.tf`, when `outage_queue` is on).
-Take them out in a branch for the move only, and put them back in the next change, once the new resources exist and the
-old ones are gone.
+**Changing a name is a move, not an edit.** Azure cannot rename a Cosmos account, Key Vault, storage account, Service Bus
+namespace or Container App: a new name deletes the resource and makes another, and the data in it is lost. The plan will not
+go through while the `prevent_destroy` guards stand: they are on the Cosmos account (`cosmos.tf`), the Key Vault and the
+downloads storage account (`main.tf`) and the Service Bus namespace (`queue.tf`, when `outage_queue` is on).
 
 ## A name of your own for the Hub
 
@@ -367,7 +362,8 @@ terraform plan -var-file=environments/develop.tfvars     # or production.tfvars
 - **The Hub's identity replaces keys.** The Container App has a user-assigned identity. Its roles are listed in the table above. The Hub no longer gets the storage account key: it signs
   download and upload links with a user delegation key of this identity, and says so in its log at start
   (`storage self-test: ... accepts the links`). Rollback: revert the change that removed `CK_DOWNLOAD_KEY` and deploy.
-  Terraform's `moved` blocks stay until a plan against every environment's state shows nothing to move.
+  Terraform's `moved` blocks stay until a plan against every environment's state shows nothing to move (the
+  production environment has not been deployed yet, so it cannot be checked from here).
 - **Public endpoints, Entra-only keys.** Key Vault, Cosmos DB, both storage accounts and Service Bus answer on public
   addresses: Container Apps on the Consumption plan have no stable outgoing address to allow-list, and Service Bus
   Basic has no network rules. What guards them is that account keys are off (Cosmos, storage, Service Bus) or kept

@@ -4,8 +4,8 @@ locals {
   # <environment>-<region>, or just <environment> when no region code is set (Microsoft's <type>-<workload>-<env>-<region>-<instance>).
   env_region = var.region_code == "" ? var.environment : "${var.environment}-${var.region_code}"
   # Microsoft's naming convention (Cloud Adoption Framework): <type>-<workload>-<environment>-<instance>, with the
-  # type abbreviations of its resource-abbreviations table. Azure cannot rename most of these: another name deletes the
-  # resource and its data.
+  # type abbreviations of its resource-abbreviations table. Azure cannot rename these: a different
+  # name deletes the resource and its data.
   base = "${var.name}-${local.env_region}-001"
   names = {
     key_vault        = "kv-${local.base}"

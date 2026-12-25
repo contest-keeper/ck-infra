@@ -3,8 +3,7 @@
 # HUB_DOMAIN and MAIL_DOMAIN (see deploy.yml).
 # Microsoft naming convention in Poland Central (owner decision, same as develop): names are <type>-ckhub-prod-plc-001,
 # for example kv-ckhub-prod-plc-001 (21 of 24 characters) and stckhubprodplc001 (17 of 24). The region is the one of the
-# resource group bootstrap.sh makes, so bootstrap production with polandcentral first.
-# Only one Cosmos account per subscription gets the free tier (free_tier_enabled in cosmos.tf).
+# resource group bootstrap.sh makes.
 environment = "prod"
 region_code = "plc"
 # D6: production never sleeps. min_replicas and ingress_min_replicas stay at 1, so nobody lowers them to save
